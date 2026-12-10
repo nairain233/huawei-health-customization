@@ -280,11 +280,8 @@
     <string name="sport_fixed_283_rope_essentials">跳绳必备</string>
     <string name="sport_fixed_283_rope_challenges">跳绳挑战</string>
     <string name="wf_export_original">导出表盘至本地</string>
-    <string name="wf_export_confirm">请选择保存目录，随后正式下载有权备份的表盘。确定：仅保存原始 HWT。允许原始包备份：若不是 HWT，则原样保存为 BIN，不能用于本地安装。不解密、不导出试用包、不改变授权。</string>
-    <string name="wf_export_armed">已选择目录，请在五分钟内正式下载表盘。</string>
-    <string name="wf_export_saved">原始 HWT 已保存。是否可以重新安装仍取决于原有授权和设备。</string>
-    <string name="wf_export_skip">原始下载包不是可直接保存的 HWT，未导出。</string>
-    <string name="wf_export_error">导出失败，请检查保存目录权限。</string>
-    <string name="wf_export_raw_option">允许原始包备份</string>
-    <string name="wf_export_raw_saved">原始下载包已保存为 BIN，非 HWT，不能直接安装。</string>
+    <string name="wf_export_confirm">请选择保存目录，随后在五分钟内点击表盘的正式安装或试用。模块将保存下一次下载经宿主正常处理得到的完整 HWT，仅导出一份。已缓存且不重新下载的表盘不会触发；宿主处理失败时无法导出。</string>
+    <string name="wf_export_armed">已选择目录，请在五分钟内正式安装或试用需要导出的表盘。</string>
+    <string name="wf_export_saved">HWT 已保存；试用与正式安装文件分别带 trial、install 标记。能否安装取决于表盘与设备兼容性。</string>
+    <string name="wf_export_error">未能导出有效 HWT，请检查模块日志与保存目录权限，然后重新选择导出。</string>
 </resources>

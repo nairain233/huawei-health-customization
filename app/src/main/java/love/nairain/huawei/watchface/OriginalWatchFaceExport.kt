@@ -16,164 +16,164 @@ import love.nairain.huawei.R
 import love.nairain.huawei.hook.TransactionalHooks
 import love.nairain.huawei.hook.util.ModuleLogger
 import java.io.File
+import java.io.InputStream
 import java.lang.ref.WeakReference
-import java.security.MessageDigest
+import java.lang.reflect.Modifier
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
-import java.util.zip.ZipFile
 
-/** One-shot, opt-in export of an unchanged original HWT. Never invoke host decryption or import. */
+/** 导出宿主正常安装/试用流程产出的完整 HWT，不重新调用解密或改动安装结果。 */
 internal class OriginalWatchFaceExport private constructor(
     private val app: Context, private val logger: ModuleLogger, private val resources: Resources,
 ) {
-    private data class Destination(val tree: Uri, val expires: Long, val allowRawBackup: Boolean)
+    private data class Destination(val tree: Uri, val expires: Long)
+    private data class Source(val destination: Destination, val path: File, val installationType: Int)
     private val armed = AtomicReference<Destination?>(null)
+    private val exporting = AtomicBoolean(false)
+    // 当前 APK 的 doUnzip -> o0.a(String) 调用链是同步的。
+    private val processing = ThreadLocal<Source>()
     private var pending = WeakReference<Activity>(null)
-    private var allowRawBackup = false
+    private var confirmation = WeakReference<AlertDialog>(null)
+    @Volatile private var closed = false
     private val main = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor { Thread(it, "OriginalWatchFaceExport").apply { isDaemon = true } }
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "WatchFaceExport").apply { isDaemon = true } }
+    var onStateChanged: () -> Unit = {}
 
-    fun isChoosing(): Boolean = pending.get() != null
+    fun isChoosing(): Boolean = pending.get() != null || exporting.get()
 
     fun choose(activity: Activity) {
-        if (isChoosing() || activity.isFinishing || activity.isDestroyed) return
-        AlertDialog.Builder(LocalImportFeedback.themed(activity))
+        if (closed || isChoosing() || activity.isFinishing || activity.isDestroyed) return
+        armed.set(null)
+        pending = WeakReference(activity)
+        var picking = false
+        val dialog = AlertDialog.Builder(LocalImportFeedback.themed(activity))
             .setTitle(resources.getString(R.string.wf_export_original))
             .setMessage(resources.getString(R.string.wf_export_confirm))
             .setNegativeButton(android.R.string.cancel, null)
-            .setNeutralButton(resources.getString(R.string.wf_export_raw_option)) { _, _ -> pickFolder(activity, true) }
-            .setPositiveButton(android.R.string.ok) { _, _ -> pickFolder(activity, false) }
-            .show()
-    }
-
-    private fun pickFolder(activity: Activity, rawBackup: Boolean) {
-        if (isChoosing() || activity.isFinishing || activity.isDestroyed) return
-        armed.set(null)
-        allowRawBackup = rawBackup
-        pending = WeakReference(activity)
-        try {
-            activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            }, REQUEST)
-        } catch (_: Exception) { pending.clear(); notify(R.string.wf_export_error) }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                try {
+                    activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    }, REQUEST)
+                    picking = true
+                } catch (_: Exception) { notify(R.string.wf_export_error) }
+            }.create()
+        dialog.setOnDismissListener {
+            confirmation.clear()
+            if (!picking) pending.clear()
+            onStateChanged()
+        }
+        confirmation = WeakReference(dialog)
+        dialog.show()
+        onStateChanged()
     }
 
     fun result(activity: Activity, request: Int, result: Int, intent: Intent?): Boolean {
         if (request != REQUEST || pending.get() !== activity) return false
         pending.clear()
         val uri = intent?.data
-        if (result == Activity.RESULT_OK && uri?.scheme == "content" && DocumentsContract.isTreeUri(uri) &&
-            ((intent?.flags ?: 0) and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
-            armed.set(Destination(uri, SystemClock.elapsedRealtime() + 300_000, allowRawBackup))
+        if (!closed && result == Activity.RESULT_OK && uri?.scheme == "content" && DocumentsContract.isTreeUri(uri) &&
+            (intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
+            armed.set(Destination(uri, SystemClock.elapsedRealtime() + 300_000))
             notify(R.string.wf_export_armed)
         }
+        onStateChanged()
         return true
     }
 
-    fun detach(activity: Activity) { if (pending.get() === activity) pending.clear() }
-    fun close() { pending.clear(); armed.set(null) }
-
-    private fun notify(id: Int, reason: String? = null) {
-        main.post {
-            val message = resources.getString(id) + (reason?.let { " ($it)" } ?: "")
-            Toast.makeText(app, message, Toast.LENGTH_LONG).show()
+    fun detach(activity: Activity) {
+        if (pending.get() === activity) {
+            confirmation.get()?.dismiss()
+            pending.clear()
         }
     }
 
-    private fun snapshot(path: String?, expected: String?) {
-        val destination = armed.get() ?: return
-        if (SystemClock.elapsedRealtime() > destination.expires) { armed.compareAndSet(destination, null); return }
-        if (!armed.compareAndSet(destination, null)) return
-        var temporary: File? = null
-        var reason = "PATH_MISSING"
+    fun close() {
+        closed = true
+        armed.set(null)
+        confirmation.get()?.dismiss()
+        pending.clear()
+        onStateChanged = {}
+        worker.shutdown() // 已排队任务仍负责清理自己的暂存文件。
+    }
+
+    private fun notify(id: Int) {
+        main.post { if (!closed) Toast.makeText(app, resources.getString(id), Toast.LENGTH_LONG).show() }
+    }
+
+    private fun source(path: String?, installationType: Int, status: Int): Source? {
+        val destination = armed.get() ?: return null
+        if (closed || !WatchFaceExportPolicy.accepts(installationType, status)) return null
+        if (SystemClock.elapsedRealtime() >= destination.expires) {
+            armed.compareAndSet(destination, null)
+            return null
+        }
+        require(!path.isNullOrBlank())
+        val file = File(path).canonicalFile
+        val roots = listOf(app.dataDir) + app.getExternalFilesDirs(null).filterNotNull() + app.externalCacheDirs.filterNotNull()
+        require(roots.any { file.toPath().startsWith(it.canonicalFile.toPath()) })
+        require(file.isFile && file.canRead() && file.length() in 1..HwtArchive.MAX_ARCHIVE)
+        return Source(destination, file, installationType)
+    }
+
+    private fun snapshot(source: Source, input: InputStream) {
+        if (closed || SystemClock.elapsedRealtime() >= source.destination.expires ||
+            !armed.compareAndSet(source.destination, null)) return
+        exporting.set(true)
+        main.post { onStateChanged() }
+        var stage: File? = null
         try {
-            require(!path.isNullOrBlank())
-            reason = "DIGEST_FORMAT"
-            require(!expected.isNullOrBlank() && expected.matches(Regex("[a-fA-F0-9]{64}")))
-            reason = "PATH_INVALID"
-            val original = File(path).canonicalFile
-            val roots = listOf(app.dataDir) + app.getExternalFilesDirs(null).filterNotNull() + app.externalCacheDirs.filterNotNull()
-            require(roots.any { original.toPath().startsWith(it.canonicalFile.toPath()) })
-            reason = "FILE_UNAVAILABLE"
-            require(original.isFile && original.canRead())
-            reason = "FILE_SIZE"
-            require(original.length() in 1..HwtArchive.MAX_ARCHIVE)
-            reason = "COPY_FAILED"
-            val stage = File.createTempFile("original-face-", ".tmp", app.cacheDir)
-            temporary = stage
-            val digest = MessageDigest.getInstance("SHA-256")
-            java.security.DigestInputStream(original.inputStream(), digest).use { HwtArchive.copy(it, stage) }
-            val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
-            reason = "DIGEST_MISMATCH"
-            require(actual.equals(expected, ignoreCase = true))
-            var isHwt = true
-            try {
-                reason = "ZIP_INVALID"
-                ZipFile(stage).use { zip ->
-                    reason = "DESCRIPTION_INVALID"
-                    val desc = zip.getEntry("description.xml")
-                    require(desc != null && !desc.isDirectory && desc.size in 1..262144L)
-                    reason = "PAYLOAD_INVALID"
-                    val payload = zip.getEntry(HwtArchive.PAYLOAD)
-                    require(payload != null && !payload.isDirectory && payload.size in 1..HwtArchive.MAX_ARCHIVE)
-                }
-            } catch (error: Exception) {
-                if (!destination.allowRawBackup) throw error
-                isHwt = false
-                logger.info("Original watch face raw backup: reason=$reason")
-            }
-            reason = "EXPORT_QUEUE"
-            val extension = if (isHwt) "hwt" else "bin"
-            worker.execute { validateAndWrite(destination, stage, extension) }
-            temporary = null
+            // 同步快照避免宿主删除文件或复用内存；SAF 写入和完整校验放到后台。
+            val copy = File.createTempFile("watchface-export-", ".hwt", app.cacheDir)
+            stage = copy
+            HwtArchive.copy(input, copy)
+            worker.execute { validateAndWrite(source, copy) }
+            stage = null
         } catch (error: Exception) {
-            logger.warn("Original watch face export skipped: reason=$reason, error=${error.javaClass.simpleName}")
-            notify(R.string.wf_export_skip, reason)
-        } finally { temporary?.delete() }
+            stage?.delete()
+            failed(error)
+            finished()
+        }
     }
 
-    private fun validateAndWrite(destination: Destination, stage: File, extension: String) {
-        if (extension != "hwt") {
-            write(destination, stage, extension)
-            return
-        }
+    private fun validateAndWrite(source: Source, stage: File) {
         var scratch: File? = null
+        var document: Uri? = null
         try {
-            // Use the same archive checks as local import without changing the original bytes.
+            if (closed) return
             val root = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "watchface-verify-").toFile()
             scratch = root
             HwtArchive.extract(stage, File(root, "contents"))
-        } catch (error: Exception) {
-            logger.warn("Original watch face import check failed: ${error.javaClass.simpleName}")
-            if (!destination.allowRawBackup) {
-                stage.delete()
-                notify(R.string.wf_export_skip, "IMPORT_VALIDATION_FAILED")
-                return
-            }
-            write(destination, stage, "bin")
-            return
-        } finally {
-            scratch?.deleteRecursively()
-        }
-        write(destination, stage, "hwt")
-    }
-
-    private fun write(destination: Destination, stage: File, extension: String) {
-        var document: Uri? = null
-        try {
+            if (closed) return
             val resolver = app.contentResolver
-            val parent = DocumentsContract.buildDocumentUriUsingTree(destination.tree, DocumentsContract.getTreeDocumentId(destination.tree))
+            val tree = source.destination.tree
+            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            val kind = if (source.installationType == 1) "trial" else "install"
             document = checkNotNull(DocumentsContract.createDocument(resolver, parent, "application/octet-stream",
-                "watchface-${UUID.randomUUID().toString().take(8)}.$extension"))
+                "watchface-$kind-${UUID.randomUUID().toString().take(8)}.hwt"))
             checkNotNull(resolver.openOutputStream(document, "w")).use { output -> stage.inputStream().use { it.copyTo(output) } }
-            notify(if (extension == "hwt") R.string.wf_export_saved else R.string.wf_export_raw_saved)
-            logger.info("Original watch face exported without transformation")
+            notify(R.string.wf_export_saved)
+            logger.info("Watch face HWT exported: installationType=${source.installationType}")
         } catch (error: Exception) {
             document?.let { runCatching { DocumentsContract.deleteDocument(app.contentResolver, it) } }
-            logger.warn("Original watch face export failed: ${error.javaClass.simpleName}")
-            notify(R.string.wf_export_error)
-        } finally { stage.delete() }
+            failed(error)
+        } finally {
+            scratch?.deleteRecursively()
+            stage.delete()
+            finished()
+        }
+    }
+
+    private fun failed(error: Exception) {
+        logger.warn("Watch face export failed: ${error.javaClass.simpleName}")
+        notify(R.string.wf_export_error)
+    }
+
+    private fun finished() {
+        exporting.set(false)
+        main.post { onStateChanged() }
     }
 
     companion object {
@@ -181,36 +181,61 @@ internal class OriginalWatchFaceExport private constructor(
         fun install(framework: XposedInterface, loader: ClassLoader, app: Context, logger: ModuleLogger,
             resources: Resources): OriginalWatchFaceExport? {
             return try {
-                val prefix = "com.huawei.watchface.mvp.model.filedownload."
-                val puller = Class.forName(prefix + "FilePuller", false, loader)
-                val task = Class.forName(prefix + "PullTask", false, loader)
-                val result = Class.forName(prefix + "PullResult", false, loader)
-                val hash = puller.getDeclaredMethod("hashCodeCheck", task, result)
-                require(hash.returnType == java.lang.Boolean.TYPE)
+                val base = "com.huawei.watchface."
+                val task = Class.forName(base + "mvp.model.filedownload.PullTask", false, loader)
+                val result = Class.forName(base + "mvp.model.filedownload.PullResult", false, loader)
+                val puller = Class.forName(base + "mvp.model.filedownload.FilePuller", false, loader)
+                val unzip = puller.getDeclaredMethod("doUnzip", task, result)
+                val decoded = Class.forName(base + "o0", false, loader).getDeclaredMethod("a", String::class.java)
                 val type = task.getDeclaredMethod("getInstallationType")
-                val digest = task.getDeclaredMethod("fetchDigest")
+                val option = task.getDeclaredMethod("fetchOption")
                 val path = result.getDeclaredMethod("fetchPathName")
+                val status = result.getDeclaredMethod("fetchStatus")
+                require(unzip.returnType == Void.TYPE && !Modifier.isStatic(unzip.modifiers))
+                require(decoded.returnType == ByteArray::class.java && Modifier.isStatic(decoded.modifiers))
+                require(listOf(type, option, status).all { it.returnType == Integer.TYPE && !Modifier.isStatic(it.modifiers) })
+                require(path.returnType == String::class.java && !Modifier.isStatic(path.modifiers))
                 val exporter = OriginalWatchFaceExport(app, logger, resources)
                 val hooks = TransactionalHooks(framework, logger)
-                val count = hooks.install("watchface.original.export") {
-                    hooks.hook(hash).setId("watchface.original.export:verified")
+                val count = hooks.install("watchface.export") {
+                    hooks.hook(unzip).setId("watchface.export:processing")
                         .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
-                            val verified = chain.proceed()
-                            if (verified == true && exporter.armed.get() != null) {
+                            val previous = exporter.processing.get()
+                            val source = runCatching {
+                                exporter.source(path.invoke(chain.args[1]) as? String,
+                                    type.invoke(chain.args[0]) as Int, status.invoke(chain.args[1]) as Int)
+                            }.getOrNull()
+                            try {
+                                exporter.processing.set(source)
+                                // 未解包分支会移动原文件，必须在移动前快照。
+                                if (source != null) runCatching {
+                                    if ((option.invoke(chain.args[0]) as Int and 4) == 0) {
+                                        source.path.inputStream().use { exporter.snapshot(source, it) }
+                                    }
+                                }
+                                chain.proceed()
+                            } finally {
+                                if (previous == null) exporter.processing.remove() else exporter.processing.set(previous)
+                            }
+                        }
+                    hooks.hook(decoded).setId("watchface.export:decoded")
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
+                            val value = chain.proceed()
+                            exporter.processing.get()?.let { source ->
                                 runCatching {
-                                    // Never copy trial downloads. Preserve the original bytes, even if the host later transforms them.
-                                    if (type.invoke(chain.args[0]) == 2) {
-                                        exporter.snapshot(path.invoke(chain.args[1]) as? String, digest.invoke(chain.args[0]) as? String)
+                                    val bytes = value as? ByteArray
+                                    if (WatchFaceExportPolicy.isZip(bytes) && File(chain.args[0] as String).canonicalFile == source.path) {
+                                        bytes!!.inputStream().use { exporter.snapshot(source, it) }
                                     }
                                 }
                             }
-                            verified
+                            value
                         }
-                    1
+                    2
                 }
-                if (count == 1) exporter else null
+                if (count == 2) exporter else { exporter.close(); null }
             } catch (error: Throwable) {
-                logger.warn("Original watch face export unavailable: ${error.javaClass.simpleName}")
+                logger.warn("Watch face export unavailable: ${error.javaClass.simpleName}")
                 null
             }
         }
