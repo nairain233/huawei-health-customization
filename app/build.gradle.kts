@@ -18,8 +18,8 @@ extensions.configure<ApplicationExtension> {
         applicationId = "love.nairain.huawei"
         minSdk = 28
         targetSdk = 37
-        versionCode = 23
-        versionName = "2.3"
+        versionCode = 24
+        versionName = "2.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

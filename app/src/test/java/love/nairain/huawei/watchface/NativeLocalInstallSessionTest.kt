@@ -4,6 +4,59 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeLocalInstallSessionTest {
+    private fun legacyTransfer(): NativeLocalInstallSession = session().also {
+        assertTrue(it.cache(byteArrayOf(1)))
+        it.payloadReturned()
+        assertTrue(it.beginLegacyTransfer())
+        assertTrue(it.scheduleTransfer())
+        assertTrue(it.beginTransfer())
+        it.transferReturned()
+    }
+
+    @Test fun progress100ThenAnonymous107AllowsApplyButDoesNotClaimInstallation() {
+        val session = legacyTransfer()
+        assertFalse(session.observeTransportComplete()) // 无待回放 107。
+        assertEquals(LocalInstallState.Phase.TRANSFERRING, session.state.phase)
+        assertFalse(session.apply(false)) // 100% 不能代替 107。
+        assertEquals(NativeLocalInstallSession.CompletionRoute.ACCEPT, session.anonymousTransferCompletion())
+        assertTrue(session.transferred())
+        assertTrue(session.apply(false))
+        assertFalse(session.state.verify(mapOf(session.state.id to session.state.version))) // 尚无设备应用回执。
+        assertTrue(session.applied())
+        assertTrue(session.state.verify(mapOf(session.state.id to session.state.version)))
+        assertEquals(NativeLocalInstallSession.CompletionRoute.IGNORE, session.anonymousTransferCompletion())
+    }
+
+    @Test fun anonymous107BeforeFileCompletionIsDeferredAndReplayedOnlyOnce() {
+        val session = legacyTransfer()
+        assertEquals(NativeLocalInstallSession.CompletionRoute.DEFER, session.anonymousTransferCompletion())
+        assertEquals(NativeLocalInstallSession.CompletionRoute.DEFER, session.anonymousTransferCompletion())
+        assertFalse(session.apply(false))
+        assertTrue(session.observeTransportComplete())
+        assertFalse(session.observeTransportComplete())
+        assertEquals(NativeLocalInstallSession.CompletionRoute.ACCEPT, session.anonymousTransferCompletion())
+        assertTrue(session.transferred())
+        assertFalse(session.transferred())
+    }
+
+    @Test fun cancelledOrNotStartedTransfersCannotAcceptAnonymousCompletion() {
+        assertEquals(NativeLocalInstallSession.CompletionRoute.IGNORE, session().anonymousTransferCompletion())
+        val session = legacyTransfer()
+        assertEquals(NativeLocalInstallSession.CompletionRoute.DEFER, session.anonymousTransferCompletion())
+        session.cancel()
+        assertFalse(session.observeTransportComplete())
+        assertEquals(NativeLocalInstallSession.CompletionRoute.IGNORE, session.anonymousTransferCompletion())
+        assertFalse(session.apply(false))
+    }
+
+    @Test fun explicitCompletionMakesQueuedAnonymousReplayObsolete() {
+        val session = legacyTransfer()
+        assertEquals(NativeLocalInstallSession.CompletionRoute.DEFER, session.anonymousTransferCompletion())
+        assertTrue(session.transferred())
+        assertFalse(session.observeTransportComplete())
+        assertEquals(NativeLocalInstallSession.CompletionRoute.IGNORE, session.anonymousTransferCompletion())
+    }
+
     @Test fun legacyRouteTransfersBeforeApplyingWithoutSignedPreapply() {
         val session = session()
         assertFalse(session.beginLegacyTransfer())

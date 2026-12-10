@@ -5,6 +5,7 @@ import java.lang.ref.WeakReference
 /** 原生异步任务的身份与许可。锁内只更新内存，不调用宿主、磁盘或界面。 */
 internal class NativeLocalInstallSession(val state: LocalInstallState, val payloadPath: String) {
     enum class TransferRoute { ORIGINAL, LOCAL, SKIP }
+    enum class CompletionRoute { ACCEPT, DEFER, IGNORE }
     val taskId = "${state.id}_${state.version}"
     private var payloadRunning = true
     private var cacheReady = false
@@ -20,6 +21,9 @@ internal class NativeLocalInstallSession(val state: LocalInstallState, val paylo
     private var transferStarted = false
     private var transferDispatchRunning = false
     private var transferEnded = false
+    private var transportComplete = false
+    private var anonymousCompletionPending = false
+    private var anonymousReplayScheduled = false
     private var stopped = false
     private var stopRequested = false
     private var stopReturned = false
@@ -118,6 +122,25 @@ internal class NativeLocalInstallSession(val state: LocalInstallState, val paylo
     }
 
     @Synchronized fun transferReturned() { transferDispatchRunning = false }
+
+    /** 下层文件回调与 107 可以乱序；进度 100% 只作为传输证据，不推进安装状态。 */
+    @Synchronized fun observeTransportComplete(): Boolean {
+        if (cancelled || !transferStarted || transferEnded) return false
+        transportComplete = true
+        if (!anonymousCompletionPending || anonymousReplayScheduled) return false
+        anonymousReplayScheduled = true
+        return true
+    }
+
+    @Synchronized fun anonymousTransferCompletion(): CompletionRoute {
+        if (cancelled || !transferStarted || transferEnded) return CompletionRoute.IGNORE
+        if (transportComplete) {
+            anonymousCompletionPending = false
+            return CompletionRoute.ACCEPT
+        }
+        anonymousCompletionPending = true
+        return CompletionRoute.DEFER
+    }
 
     // 停止命令必须晚于正在进入的原生传输调用，否则停止成功后仍可能启动传输。
     @Synchronized fun canRequestStop(): Boolean = !transferDispatchRunning && !continuationRunning && callbacksRunning == 0
