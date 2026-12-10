@@ -56,6 +56,7 @@ internal class LocalWatchFaceTargets(loader: ClassLoader, version: String?, code
             VersionTargets("17.0.7.320", 1700007320L, "e2", "s0", "k2"),
             VersionTargets("17.0.8.300", 1700008300L, "f2", "t0", "l2"),
             VersionTargets("17.0.8.320", 1700008320L, "f2", "t0", "l2"),
+            VersionTargets("17.0.11.300", 1700011300L, "g2", "u0", "m2"),
         )
 
         private fun versionTargets(version: String?, code: Long): VersionTargets? =

@@ -195,6 +195,10 @@ class LocalWatchFaceTest {
         assertFalse(LocalWatchFaceTargets.accepts("17.0.8.300", 1700007320, true))
         assertFalse(LocalWatchFaceTargets.accepts("17.0.8.301", 1700008300, true))
         assertFalse(LocalWatchFaceTargets.accepts(null, 1700007320, true))
+        assertTrue(LocalWatchFaceTargets.accepts("17.0.11.300", 1700011300, true))
+        assertFalse(LocalWatchFaceTargets.accepts("17.0.11.300", 1700011300, false))
+        assertFalse(LocalWatchFaceTargets.accepts("17.0.11.300", 1700008320, true))
+        assertFalse(LocalWatchFaceTargets.accepts("17.0.8.320", 1700011300, true))
     }
 
     @Test fun unverifiedVersionCannotSelectNativeContracts() {
