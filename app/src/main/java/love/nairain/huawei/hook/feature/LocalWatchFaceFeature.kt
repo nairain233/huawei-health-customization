@@ -16,6 +16,9 @@ internal object LocalWatchFaceFeature {
     fun install(framework: XposedInterface, loader: ClassLoader, app: Context,
         version: String?, code: Long, enabled: Boolean, serviceConflict: Boolean, logger: ModuleLogger, restarter: HostRestarter) {
         if (!LocalWatchFaceTargets.accepts(version, code, enabled)) return
+        if (version == "17.0.11.300" && code == 1700011300L) {
+            TrialWatchFaceDiagnostics.install(framework, loader, logger)
+        }
         // 资源加载可能读取 APK；不在 Application.attach 的主线程执行。
         Thread({
             try {
