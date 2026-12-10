@@ -57,7 +57,7 @@ internal class OriginalWatchFaceExport private constructor(
         pending.clear()
         val uri = intent?.data
         if (result == Activity.RESULT_OK && uri?.scheme == "content" && DocumentsContract.isTreeUri(uri) &&
-            intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0) {
+            ((intent?.flags ?: 0) and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
             armed.set(Destination(uri, SystemClock.elapsedRealtime() + 300_000))
             notify(R.string.wf_export_armed)
         }
