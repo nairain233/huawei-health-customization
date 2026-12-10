@@ -2,6 +2,7 @@
     'use strict';
     const key = '__huaweiHookLocalFace';
     const id = 'huawei-hook-local-face';
+    const exportId = id + '-export';
     if (window.top !== window || location.origin !== 'https://h5hosting-drcn.dbankcdn.cn' ||
         location.pathname !== '/cch5/health/watchFace/index.html') return false;
     if (window[key]) { window[key].update(config); return true; }
@@ -9,10 +10,14 @@
     let scheduled = false;
     let disposed = false;
     let button = null;
+    let exportButton = null;
     let label = null;
     let arrow = null;
     function remove() {
         if (button) button.remove();
+        if (exportButton) exportButton.remove();
+        for (const stale of document.querySelectorAll('#' + exportId)) stale.remove();
+        exportButton = null;
         for (const stale of document.querySelectorAll('#' + id)) stale.remove();
         button = label = arrow = null;
     }
@@ -43,6 +48,7 @@
         try {
             // 宿主重绘若克隆了菜单，移除没有本实例监听器的残留入口。
             for (const stale of document.querySelectorAll('#' + id)) { if (stale !== button) stale.remove(); }
+            for (const stale of document.querySelectorAll('#' + exportId)) { if (stale !== exportButton) stale.remove(); }
             const navs = document.querySelectorAll('.home-tabs .tab-nav.active[tabid="MySpace"]');
             const spaces = document.querySelectorAll('.home-tabs .tm-panel.active > .my-space');
             const space = spaces.length === 1 ? spaces[0] : null;
@@ -54,7 +60,8 @@
             const device = devices.length === 1 ? devices[0] : null;
             const setting = settings.length === 1 ? settings[0] : null;
             const next = device && device.nextElementSibling;
-            const adjacent = next === setting || (button && next === button && button.nextElementSibling === setting);
+            const adjacent = next === setting || (button && next === button &&
+                (button.nextElementSibling === setting || (exportButton && button.nextElementSibling === exportButton && exportButton.nextElementSibling === setting)));
             if (location.hash.split('?')[0] !== '#/index' || navs.length !== 1 ||
                 navs[0].closest('.home-tabs') !== space?.closest('.home-tabs') ||
                 ![navs[0], space, menu, device, setting].every(visible) || !adjacent) { remove(); return; }
@@ -91,7 +98,20 @@
                 }
                 button.addEventListener('focus', () => { if (current.enabled && entry.isConnected) entry.classList.add('active'); });
             }
-            if (device.nextElementSibling !== button || button.nextElementSibling !== setting) setting.before(button);
+            if (!current.exportAvailable && exportButton) { exportButton.remove(); exportButton = null; }
+            if (current.exportAvailable && (!exportButton || !exportButton.isConnected)) {
+                exportButton = button.cloneNode(true);
+                exportButton.id = exportId;
+                exportButton.addEventListener('click', function (event) {
+                    if (!event.isTrusted) return;
+                    render();
+                    if (event.currentTarget !== exportButton || !current.enabled || !current.exportAvailable || !exportButton.isConnected) return;
+                    location.href = 'huawei-local-watchface://export?token=' + encodeURIComponent(current.token);
+                });
+            }
+            const following = exportButton && exportButton.isConnected ? exportButton : setting;
+            if (device.nextElementSibling !== button || button.nextElementSibling !== following) following.before(button);
+            if (exportButton && button.nextElementSibling !== exportButton) button.after(exportButton);
             button.style.color = getComputedStyle(setting.querySelector('.label') || setting).color;
             const mirrored = space.closest('.tm-lang-mirror') || getComputedStyle(space).direction === 'rtl';
             arrow.style.transform = mirrored ? 'scaleX(-1)' : '';
@@ -99,6 +119,14 @@
             button.disabled = !current.enabled;
             button.style.opacity = current.enabled ? '1' : '0.5';
             if (button.disabled) button.classList.remove('active');
+            if (exportButton) {
+                exportButton.querySelector('.label').textContent = current.exportTitle;
+                exportButton.querySelector('.right svg').style.transform = arrow.style.transform;
+                exportButton.style.color = button.style.color;
+                exportButton.disabled = button.disabled;
+                exportButton.style.opacity = button.style.opacity;
+                exportButton.classList.remove('active');
+            }
         } finally {
             if (!disposed) observer.observe(document.documentElement, {subtree:true, childList:true, attributes:true,
                 attributeFilter:['class','style','hidden','aria-hidden','dir','lang','app-theme','tabid']});

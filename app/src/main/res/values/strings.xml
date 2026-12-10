@@ -279,4 +279,10 @@
     <string name="sport_fixed_286_pro_tips">职业球手的高尔夫秘籍</string>
     <string name="sport_fixed_283_rope_essentials">跳绳必备</string>
     <string name="sport_fixed_283_rope_challenges">跳绳挑战</string>
+    <string name="wf_export_original">导出表盘至本地</string>
+    <string name="wf_export_confirm">请选择保存目录。随后正式下载一个你有权导出的表盘。本功能仅保存校验通过、未经解密或转换的原始 HWT，不导出试用包，不改变签名、授权或试用时限。</string>
+    <string name="wf_export_armed">已选择目录，请在五分钟内正式下载表盘。</string>
+    <string name="wf_export_saved">原始 HWT 已保存。是否可以重新安装仍取决于原有授权和设备。</string>
+    <string name="wf_export_skip">原始下载包不是可直接保存的 HWT，未导出。</string>
+    <string name="wf_export_error">导出失败，请检查保存目录权限。</string>
 </resources>

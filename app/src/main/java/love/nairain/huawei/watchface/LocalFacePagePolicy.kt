@@ -12,4 +12,7 @@ internal object LocalFacePagePolicy {
 
     fun acceptsAction(url: String?, token: String): Boolean =
         token.isNotBlank() && url == "huawei-local-watchface://choose?token=$token"
+
+    fun acceptsExport(url: String?, token: String): Boolean =
+        token.isNotBlank() && url == "huawei-local-watchface://export?token=$token"
 }

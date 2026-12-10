@@ -29,6 +29,7 @@ internal class LocalWatchFaceRuntime(
     private val serviceConflict: Boolean,
     private val resources: android.content.res.Resources,
     private val restartStateChanged: () -> Unit,
+    private val exporter: OriginalWatchFaceExport? = null,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "LocalWatchFaceIO").apply { isDaemon = true } }
@@ -53,7 +54,7 @@ internal class LocalWatchFaceRuntime(
     private val config get() = checkNotNull(targets.call("config", null, app))
 
     /** 仅主线程查询；结果展示、页面销毁及隔离标记不代表原生会话已释放。 */
-    fun isRestartBlocked(): Boolean = pending.get() != null || job != null || uncertainTransfer
+    fun isRestartBlocked(): Boolean = pending.get() != null || job != null || uncertainTransfer || exporter?.isChoosing() == true
 
     private class Page(activity: Activity, web: WebView, var message: String) {
         val activity = WeakReference(activity)
@@ -117,6 +118,7 @@ internal class LocalWatchFaceRuntime(
     }
 
     fun detach(activity: Activity) {
+        exporter?.detach(activity)
         val page = pages.remove(activity) ?: return
         if (pending.get() === activity) pending.clear()
         if (job?.page === page) cancel()
@@ -131,15 +133,22 @@ internal class LocalWatchFaceRuntime(
     fun navigate(web: WebView, url: String?): Boolean {
         if (url?.startsWith("huawei-local-watchface:") != true) return false
         val page = pages.values.firstOrNull { it.web.get() === web } ?: return true
-        if (LocalFacePagePolicy.acceptsPage(web.url) && LocalFacePagePolicy.acceptsAction(url, page.token) && web.hasWindowFocus()) {
-            choose(page)
+        if (LocalFacePagePolicy.acceptsPage(web.url) && web.hasWindowFocus()) {
+            when {
+                LocalFacePagePolicy.acceptsAction(url, page.token) -> choose(page)
+                LocalFacePagePolicy.acceptsExport(url, page.token) && ready && !closed && !quarantined &&
+                    job == null && pending.get() == null -> {
+                    page.activity.get()?.let { exporter?.choose(it) }
+                    updateButtons()
+                }
+            }
         }
         return true
     }
 
     private fun choose(page: Page) {
         val activity = page.activity.get()?.takeUnless { it.isFinishing || it.isDestroyed } ?: return
-        if (!ready || quarantined || job != null || pending.get() != null) return
+        if (!ready || quarantined || job != null || pending.get() != null || exporter?.isChoosing() == true) return
         if (!connected()) { notice(page, R.string.wf_disconnected); return }
         if (targets.call("state", manager) != 0) { notice(page, R.string.wf_busy); return }
         pending = WeakReference(activity)
@@ -160,6 +169,7 @@ internal class LocalWatchFaceRuntime(
     }
 
     fun result(activity: Activity, request: Int, result: Int, intent: Intent?): Boolean {
+        if (exporter?.result(activity, request, result, intent) == true) { updateButtons(); return true }
         if (request != REQUEST || pending.get() !== activity) return false
         pending.clear()
         val page = pages[activity] ?: return true
@@ -701,6 +711,7 @@ internal class LocalWatchFaceRuntime(
         if (closed) return
         val initializing = !ready && job == null
         closed = true
+        exporter?.close()
         cancel()
         pages.keys.toList().forEach(::detach)
         pending.clear()
@@ -759,7 +770,8 @@ internal class LocalWatchFaceRuntime(
         val web = page.web.get() ?: return
         if (footerScript.isBlank() || !LocalFacePagePolicy.acceptsPage(web.url)) return
         val data = JSONObject().put("token", page.token).put("title", text(R.string.wf_import))
-            .put("message", page.message).put("enabled", !closed && ready && !quarantined && job == null && pending.get() == null)
+            .put("message", page.message).put("enabled", !closed && ready && !quarantined && job == null && pending.get() == null && exporter?.isChoosing() != true)
+            .put("exportAvailable", exporter != null).put("exportTitle", text(R.string.wf_export_original))
         web.evaluateJavascript("$footerScript($data)", null)
     }
     private fun notice(page: Page, @StringRes id: Int) {
