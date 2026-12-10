@@ -27,9 +27,10 @@ import java.util.zip.ZipFile
 internal class OriginalWatchFaceExport private constructor(
     private val app: Context, private val logger: ModuleLogger, private val resources: Resources,
 ) {
-    private data class Destination(val tree: Uri, val expires: Long)
+    private data class Destination(val tree: Uri, val expires: Long, val allowRawBackup: Boolean)
     private val armed = AtomicReference<Destination?>(null)
     private var pending = WeakReference<Activity>(null)
+    private var allowRawBackup = false
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "OriginalWatchFaceExport").apply { isDaemon = true } }
 
@@ -41,15 +42,21 @@ internal class OriginalWatchFaceExport private constructor(
             .setTitle(resources.getString(R.string.wf_export_original))
             .setMessage(resources.getString(R.string.wf_export_confirm))
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                armed.set(null)
-                pending = WeakReference(activity)
-                try {
-                    activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                    }, REQUEST)
-                } catch (_: Exception) { pending.clear(); notify(R.string.wf_export_error) }
-            }.show()
+            .setNeutralButton(resources.getString(R.string.wf_export_raw_option)) { _, _ -> pickFolder(activity, true) }
+            .setPositiveButton(android.R.string.ok) { _, _ -> pickFolder(activity, false) }
+            .show()
+    }
+
+    private fun pickFolder(activity: Activity, rawBackup: Boolean) {
+        if (isChoosing() || activity.isFinishing || activity.isDestroyed) return
+        armed.set(null)
+        allowRawBackup = rawBackup
+        pending = WeakReference(activity)
+        try {
+            activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }, REQUEST)
+        } catch (_: Exception) { pending.clear(); notify(R.string.wf_export_error) }
     }
 
     fun result(activity: Activity, request: Int, result: Int, intent: Intent?): Boolean {
@@ -58,7 +65,7 @@ internal class OriginalWatchFaceExport private constructor(
         val uri = intent?.data
         if (result == Activity.RESULT_OK && uri?.scheme == "content" && DocumentsContract.isTreeUri(uri) &&
             ((intent?.flags ?: 0) and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
-            armed.set(Destination(uri, SystemClock.elapsedRealtime() + 300_000))
+            armed.set(Destination(uri, SystemClock.elapsedRealtime() + 300_000, allowRawBackup))
             notify(R.string.wf_export_armed)
         }
         return true
@@ -100,17 +107,25 @@ internal class OriginalWatchFaceExport private constructor(
             val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
             reason = "DIGEST_MISMATCH"
             require(actual.equals(expected, ignoreCase = true))
-            reason = "ZIP_INVALID"
-            ZipFile(stage).use { zip ->
-                reason = "DESCRIPTION_INVALID"
-                val desc = zip.getEntry("description.xml")
-                require(desc != null && !desc.isDirectory && desc.size in 1..262144L)
-                reason = "PAYLOAD_INVALID"
-                val payload = zip.getEntry(HwtArchive.PAYLOAD)
-                require(payload != null && !payload.isDirectory && payload.size in 1..HwtArchive.MAX_ARCHIVE)
+            var isHwt = true
+            try {
+                reason = "ZIP_INVALID"
+                ZipFile(stage).use { zip ->
+                    reason = "DESCRIPTION_INVALID"
+                    val desc = zip.getEntry("description.xml")
+                    require(desc != null && !desc.isDirectory && desc.size in 1..262144L)
+                    reason = "PAYLOAD_INVALID"
+                    val payload = zip.getEntry(HwtArchive.PAYLOAD)
+                    require(payload != null && !payload.isDirectory && payload.size in 1..HwtArchive.MAX_ARCHIVE)
+                }
+            } catch (error: Exception) {
+                if (!destination.allowRawBackup) throw error
+                isHwt = false
+                logger.info("Original watch face raw backup: reason=$reason")
             }
             reason = "EXPORT_QUEUE"
-            worker.execute { write(destination, stage) }
+            val extension = if (isHwt) "hwt" else "bin"
+            worker.execute { write(destination, stage, extension) }
             temporary = null
         } catch (error: Exception) {
             logger.warn("Original watch face export skipped: reason=$reason, error=${error.javaClass.simpleName}")
@@ -118,15 +133,15 @@ internal class OriginalWatchFaceExport private constructor(
         } finally { temporary?.delete() }
     }
 
-    private fun write(destination: Destination, stage: File) {
+    private fun write(destination: Destination, stage: File, extension: String) {
         var document: Uri? = null
         try {
             val resolver = app.contentResolver
             val parent = DocumentsContract.buildDocumentUriUsingTree(destination.tree, DocumentsContract.getTreeDocumentId(destination.tree))
             document = checkNotNull(DocumentsContract.createDocument(resolver, parent, "application/octet-stream",
-                "watchface-${UUID.randomUUID().toString().take(8)}.hwt"))
+                "watchface-${UUID.randomUUID().toString().take(8)}.$extension"))
             checkNotNull(resolver.openOutputStream(document, "w")).use { output -> stage.inputStream().use { it.copyTo(output) } }
-            notify(R.string.wf_export_saved)
+            notify(if (extension == "hwt") R.string.wf_export_saved else R.string.wf_export_raw_saved)
             logger.info("Original watch face exported without transformation")
         } catch (error: Exception) {
             document?.let { runCatching { DocumentsContract.deleteDocument(app.contentResolver, it) } }

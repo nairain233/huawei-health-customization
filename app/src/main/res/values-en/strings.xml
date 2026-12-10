@@ -278,9 +278,11 @@
     <string name="sport_fixed_283_rope_essentials">Jump rope essentials</string>
     <string name="sport_fixed_283_rope_challenges">Jump rope challenges</string>
     <string name="wf_export_original">Export watch face locally</string>
-    <string name="wf_export_confirm">Choose a destination folder, then download a watch face you are authorized to export. Only verified original HWT files are saved. Trial packages, decryption, conversion, and changes to signatures or licenses are not supported.</string>
+    <string name="wf_export_confirm">Select a destination and download a watch face you are authorized to back up. OK: original HWT only. Allow raw backup: save non-HWT files unchanged as BIN, not installable. No decryption, trial export or license modification.</string>
     <string name="wf_export_armed">Folder selected. Download a watch face within five minutes.</string>
     <string name="wf_export_saved">Original HWT saved. Reinstallation remains subject to its original authorization and device compatibility.</string>
     <string name="wf_export_skip">The original download is not an eligible HWT. Nothing exported.</string>
     <string name="wf_export_error">Export failed. Check folder permissions.</string>
+    <string name="wf_export_raw_option">Allow raw backup</string>
+    <string name="wf_export_raw_saved">Original download saved as BIN, not HWT. It cannot be installed directly.</string>
 </resources>
