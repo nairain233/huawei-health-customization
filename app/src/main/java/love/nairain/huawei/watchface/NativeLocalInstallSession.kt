@@ -2,7 +2,7 @@ package love.nairain.huawei.watchface
 
 import java.lang.ref.WeakReference
 
-/** 原生异步任务的身份与许可。锁内只更新内存，不调用宿主、磁盘或界面。 */
+/** ԭ���첽��������������ɡ�����ֻ�����ڴ棬���������������̻���档 */
 internal class NativeLocalInstallSession(val state: LocalInstallState, val payloadPath: String) {
     enum class TransferRoute { ORIGINAL, LOCAL, SKIP }
     enum class CompletionRoute { ACCEPT, DEFER, IGNORE }
@@ -45,7 +45,7 @@ internal class NativeLocalInstallSession(val state: LocalInstallState, val paylo
         else -> TransferRoute.ORIGINAL
     }
 
-    /** 用户重新通过普通宿主流程操作同一 ID 后，其原生回调不再归属于旧本地会话。 */
+    /** �û�����ͨ����ͨ�������̲���ͬһ ID ����ԭ���ص����ٹ����ھɱ��ػỰ�� */
     @Synchronized fun reuseByHost() {
         if (cancelled && canRelease()) hostReused = true
     }
@@ -68,7 +68,7 @@ internal class NativeLocalInstallSession(val state: LocalInstallState, val paylo
         return true
     }
 
-    /** 旧版本地导入顺序：缓存载荷后直接传输，不先发送带设计师签名的应用命令。 */
+    /** �ɰ汾�ص���˳�򣺻����غɺ�ֱ�Ӵ��䣬���ȷ��ʹ����ʦǩ����Ӧ����� */
     @Synchronized fun beginLegacyTransfer(): Boolean {
         if (!signaturePending) return false
         signaturePending = false
@@ -104,7 +104,7 @@ internal class NativeLocalInstallSession(val state: LocalInstallState, val paylo
     @Synchronized fun permitsOperation(signed: Boolean): Boolean = !cancelled &&
         if (signed) firstApply && !secondApply else secondApply
 
-    /** 设计师入口与可能重复的 105 分支共享同一个传输许可。 */
+    /** ���ʦ���������ظ��� 105 ��֧����ͬһ���������ɡ� */
     @Synchronized fun scheduleTransfer(): Boolean {
         if (cancelled || (!firstApply && !legacyPrepared) || transferScheduled) return false
         transferScheduled = true
@@ -123,7 +123,7 @@ internal class NativeLocalInstallSession(val state: LocalInstallState, val paylo
 
     @Synchronized fun transferReturned() { transferDispatchRunning = false }
 
-    /** 下层文件回调与 107 可以乱序；进度 100% 只作为传输证据，不推进安装状态。 */
+    /** �²��ļ��ص��� 107 �������򣻽��� 100% ֻ��Ϊ����֤�ݣ����ƽ���װ״̬�� */
     @Synchronized fun observeTransportComplete(): Boolean {
         if (cancelled || !transferStarted || transferEnded) return false
         transportComplete = true
@@ -142,13 +142,13 @@ internal class NativeLocalInstallSession(val state: LocalInstallState, val paylo
         return CompletionRoute.DEFER
     }
 
-    // 停止命令必须晚于正在进入的原生传输调用，否则停止成功后仍可能启动传输。
+    // ֹͣ��������������ڽ����ԭ��������ã�����ֹͣ�ɹ����Կ����������䡣
     @Synchronized fun canRequestStop(): Boolean = !transferDispatchRunning && !continuationRunning && callbacksRunning == 0
 
     @Synchronized fun callbackStarted() { callbacksRunning++ }
     @Synchronized fun callbackReturned() { check(callbacksRunning > 0); callbacksRunning-- }
 
-    /** 即使已收到 107，发出的停止命令仍可能在稍后重置宿主状态，必须等其回调执行完。 */
+    /** ��ʹ���յ� 107��������ֹͣ�����Կ������Ժ���������״̬���������ص�ִ���ꡣ */
     @Synchronized fun requestStop() { stopRequested = true }
     @Synchronized fun bindStopCallback(callback: Any): Boolean {
         if (stopCallbackBound) return false
@@ -166,6 +166,9 @@ internal class NativeLocalInstallSession(val state: LocalInstallState, val paylo
         return !cancelled && state.transferred()
     }
 
+    /** ���������ļ���� 1 �Ǵ���ɹ�ȷ�ϣ������豸�������� 107�����Ȳ��ܴ����ȷ�ϡ� */
+    @Synchronized fun fileTransferResult(code: Int): Boolean = code == 1 && transferred()
+
     @Synchronized fun applied(): Boolean = !cancelled && secondApply &&
         state.applied(LocalInstallState.Phase.APPLYING_TRANSFERRED)
 
@@ -178,7 +181,7 @@ internal class NativeLocalInstallSession(val state: LocalInstallState, val paylo
         }
     }
 
-    /** 停止确认之外，还必须等原生排队续接退出，防止清理后重新写缓存或读文件。 */
+    /** ֹͣȷ��֮�⣬�������ԭ���Ŷ������˳�����ֹ����������д�������ļ��� */
     @Synchronized fun canRelease(): Boolean = !payloadRunning && !signaturePending && !signatureRunning &&
         !continuationPending && !continuationRunning && !transferPending && !transferDispatchRunning && callbacksRunning == 0 &&
         (!stopRequested || stopped || (transferEnded && stopReturned)) &&
