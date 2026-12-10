@@ -1,8 +1,10 @@
 <resources>
+    <string name="wf_trial_promoted">手表已确认：试用表盘已转为正式安装</string>
+    <string name="wf_trial_promotion_failed">试用转正式安装未确认（%1$d），保留原有试用状态</string>
     <string name="wf_import">导入本地表盘</string>
-    <string name="wf_ready">每次选择一个 .hwt，安装会替换已有设计师本地表盘</string>
+    <string name="wf_ready">每次选择一个 .hwt，将以新的本地表盘身份安装</string>
     <string name="wf_preparing">正在读取表盘…</string>
-    <string name="wf_confirm">将此文件安装到原生设计师槽位？这会替换已有设计师本地表盘，仅保留一份。</string>
+    <string name="wf_confirm">将此文件作为新的本地表盘安装？这会占用一个手表表盘槽位，不会自动删除其他表盘。</string>
     <string name="wf_install">安装</string>
     <string name="wf_cancel">取消</string>
     <string name="wf_wait">正在读取设备表盘列表…</string>

@@ -277,4 +277,9 @@
     <string name="sport_fixed_286_pro_tips">Tips from professional golfers</string>
     <string name="sport_fixed_283_rope_essentials">Jump rope essentials</string>
     <string name="sport_fixed_283_rope_challenges">Jump rope challenges</string>
+    <string name="wf_export_original">Export watch face locally</string>
+    <string name="wf_export_confirm">Select a folder, then install or try a watch face within five minutes. The next complete HWT produced by the normal download flow will be saved once. Cached faces without a new download will not trigger an export. Host processing must succeed.</string>
+    <string name="wf_export_armed">Folder selected. Install or try the watch face to export within five minutes.</string>
+    <string name="wf_export_saved">HWT saved with a trial or install filename marker. Installation depends on watch face and device compatibility.</string>
+    <string name="wf_export_error">Could not export a valid HWT. Check module logs and folder permissions, then select export again.</string>
 </resources>

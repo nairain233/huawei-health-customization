@@ -4,6 +4,115 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeLocalInstallSessionTest {
+    private fun legacyTransfer(): NativeLocalInstallSession = session().also {
+        assertTrue(it.cache(byteArrayOf(1)))
+        it.payloadReturned()
+        assertTrue(it.beginLegacyInstall())
+        assertTrue(it.apply(false))
+        assertTrue(it.scheduleTransfer())
+        assertTrue(it.beginTransfer())
+        it.transferReturned()
+    }
+
+    @Test fun progress100ThenAnonymous107AllowsApplyButDoesNotClaimInstallation() {
+        val session = legacyTransfer()
+        assertFalse(session.observeTransportComplete()) // 无待回放 107。
+        assertEquals(LocalInstallState.Phase.TRANSFERRING, session.state.phase)
+        assertFalse(session.apply(false)) // 100% 不能代替 107。
+        assertEquals(NativeLocalInstallSession.CompletionRoute.ACCEPT, session.anonymousTransferCompletion())
+        assertTrue(session.transferred())
+        assertTrue(session.apply(false))
+        assertFalse(session.state.verify(mapOf(session.state.id to session.state.version))) // 尚无设备应用回执。
+        assertTrue(session.applied())
+        assertTrue(session.state.verify(mapOf(session.state.id to session.state.version)))
+        assertEquals(NativeLocalInstallSession.CompletionRoute.IGNORE, session.anonymousTransferCompletion())
+    }
+
+    @Test fun anonymous107BeforeFileCompletionIsDeferredAndReplayedOnlyOnce() {
+        val session = legacyTransfer()
+        assertEquals(NativeLocalInstallSession.CompletionRoute.DEFER, session.anonymousTransferCompletion())
+        assertEquals(NativeLocalInstallSession.CompletionRoute.DEFER, session.anonymousTransferCompletion())
+        assertFalse(session.apply(false))
+        assertTrue(session.observeTransportComplete())
+        assertFalse(session.observeTransportComplete())
+        assertEquals(NativeLocalInstallSession.CompletionRoute.ACCEPT, session.anonymousTransferCompletion())
+        assertTrue(session.transferred())
+        assertFalse(session.transferred())
+    }
+
+    @Test fun cancelledOrNotStartedTransfersCannotAcceptAnonymousCompletion() {
+        assertEquals(NativeLocalInstallSession.CompletionRoute.IGNORE, session().anonymousTransferCompletion())
+        val session = legacyTransfer()
+        assertEquals(NativeLocalInstallSession.CompletionRoute.DEFER, session.anonymousTransferCompletion())
+        session.cancel()
+        assertFalse(session.observeTransportComplete())
+        assertEquals(NativeLocalInstallSession.CompletionRoute.IGNORE, session.anonymousTransferCompletion())
+        assertFalse(session.apply(false))
+    }
+
+    @Test fun explicitCompletionMakesQueuedAnonymousReplayObsolete() {
+        val session = legacyTransfer()
+        assertEquals(NativeLocalInstallSession.CompletionRoute.DEFER, session.anonymousTransferCompletion())
+        assertTrue(session.transferred())
+        assertFalse(session.observeTransportComplete())
+        assertEquals(NativeLocalInstallSession.CompletionRoute.IGNORE, session.anonymousTransferCompletion())
+    }
+
+    @Test fun localRouteDeclaresIdentityBeforeDeviceRequestsTransfer() {
+        val session = session()
+        assertFalse(session.beginLegacyInstall())
+        assertTrue(session.cache(byteArrayOf(1)))
+        session.payloadReturned()
+        assertTrue(session.beginLegacyInstall())
+        assertFalse(session.beginLegacyInstall())
+        assertFalse(session.beginSignature())
+        assertFalse(session.apply(true))
+        assertFalse(session.commandIssued)
+        assertFalse(session.scheduleTransfer())
+        assertTrue(session.apply(false))
+        assertTrue(session.commandIssued)
+        assertTrue(session.permitsOperation(false))
+        assertFalse(session.permitsOperation(true))
+        assertFalse(session.apply(false))
+        assertTrue(session.scheduleTransfer())
+        assertFalse(session.scheduleTransfer())
+        assertTrue(session.beginTransfer())
+        assertTrue(session.commandIssued)
+        session.transferReturned()
+        assertFalse(session.canRelease())
+        assertFalse(session.apply(false))
+        assertTrue(session.transferred())
+        assertTrue(session.apply(false))
+        assertTrue(session.permitsOperation(false))
+        assertFalse(session.permitsOperation(true))
+        assertTrue(session.applied())
+        assertTrue(session.state.verify(mapOf(session.state.id to session.state.version)))
+        assertTrue(session.canRelease())
+    }
+
+    @Test fun cancelledLegacyDispatchCannotStartOrReleaseRunningTransferEarly() {
+        val queued = session()
+        assertTrue(queued.cache(byteArrayOf(1)))
+        queued.payloadReturned()
+        queued.cancel()
+        assertFalse(queued.beginLegacyInstall())
+        assertFalse(queued.scheduleTransfer())
+        assertTrue(queued.canRelease())
+        val running = session()
+        assertTrue(running.cache(byteArrayOf(1)))
+        running.payloadReturned()
+        assertTrue(running.beginLegacyInstall())
+        assertTrue(running.apply(false))
+        assertTrue(running.scheduleTransfer())
+        assertTrue(running.beginTransfer())
+        running.transferReturned()
+        running.cancel()
+        assertFalse(running.canRelease())
+        running.stopResponse(20003, running.taskId)
+        assertTrue(running.canRelease())
+        assertFalse(running.apply(false))
+    }
+
     private fun session(id: String = "123456789", version: String = "3.7.2") =
         NativeLocalInstallSession(LocalInstallState(id, version), "/private/job/unpacked/com.huawei.watchface")
 
@@ -207,6 +316,28 @@ class NativeLocalInstallSessionTest {
         assertTrue(session.hostReused)
         assertFalse(session.beginContinuation())
         assertFalse(session.permitsOperation(false))
+    }
+
+    @Test fun successfulFileResultAllowsApplyWithoutSeparate107() {
+        val session = session()
+        transferring(session)
+        session.observeTransportComplete() // 100% 仍不能直接应用。
+        assertFalse(session.apply(false))
+        assertFalse(session.fileTransferResult(0))
+        assertTrue(session.fileTransferResult(1))
+        assertTrue(session.apply(false))
+        assertFalse(session.fileTransferResult(1))
+        assertFalse(session.transferred()) // 迟到的 107 不能再次推进。
+        assertFalse(session.apply(false))
+        assertTrue(session.applied())
+    }
+
+    @Test fun cancelledFileResultCannotApply() {
+        val session = session()
+        transferring(session)
+        session.cancel()
+        assertFalse(session.fileTransferResult(1))
+        assertFalse(session.apply(false))
     }
 
     @Test fun callbacksAfterConfirmedTransferEndDoNotBelongToFileProgress() {

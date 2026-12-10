@@ -1,8 +1,10 @@
 <resources>
+    <string name="wf_trial_promoted">The watch confirmed conversion from trial to permanent installation</string>
+    <string name="wf_trial_promotion_failed">Trial conversion was not confirmed (%1$d). The original trial remains active.</string>
     <string name="wf_import">Import local watch face</string>
-    <string name="wf_ready">Select one .hwt; installation replaces the existing local designer face</string>
+    <string name="wf_ready">Select one .hwt to install as a new local watch face</string>
     <string name="wf_preparing">Reading watch face…</string>
-    <string name="wf_confirm">Install this file in the native designer slot? This replaces the existing local designer face. Only one is kept.</string>
+    <string name="wf_confirm">Install this file as a new local watch face? It uses one watch face slot and does not automatically delete other faces.</string>
     <string name="wf_install">Install</string>
     <string name="wf_cancel">Cancel</string>
     <string name="wf_wait">Reading watch faces from the device…</string>

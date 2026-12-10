@@ -1,6 +1,6 @@
 package love.nairain.huawei.watchface
 
-/** 使用已实测的原生设计师槽位，版本仍来自宿主；防止新任务复用迟到回调的身份。 */
+/** 版本仍来自宿主；防止新任务复用迟到回调的身份。 */
 internal object LocalInstallIdentity {
     const val ID = "000000001"
 

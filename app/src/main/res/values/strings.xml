@@ -279,4 +279,9 @@
     <string name="sport_fixed_286_pro_tips">职业球手的高尔夫秘籍</string>
     <string name="sport_fixed_283_rope_essentials">跳绳必备</string>
     <string name="sport_fixed_283_rope_challenges">跳绳挑战</string>
+    <string name="wf_export_original">导出表盘至本地</string>
+    <string name="wf_export_confirm">请选择保存目录，随后在五分钟内点击表盘的正式安装或试用。模块将保存下一次下载经宿主正常处理得到的完整 HWT，仅导出一份。已缓存且不重新下载的表盘不会触发；宿主处理失败时无法导出。</string>
+    <string name="wf_export_armed">已选择目录，请在五分钟内正式安装或试用需要导出的表盘。</string>
+    <string name="wf_export_saved">HWT 已保存；试用与正式安装文件分别带 trial、install 标记。能否安装取决于表盘与设备兼容性。</string>
+    <string name="wf_export_error">未能导出有效 HWT，请检查模块日志与保存目录权限，然后重新选择导出。</string>
 </resources>

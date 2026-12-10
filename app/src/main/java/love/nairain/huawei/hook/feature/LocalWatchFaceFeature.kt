@@ -9,6 +9,7 @@ import love.nairain.huawei.hook.resolver.LocalWatchFaceTargets
 import love.nairain.huawei.hook.util.ModuleLogger
 import love.nairain.huawei.watchface.LocalWatchFaceRuntime
 import love.nairain.huawei.watchface.ModuleResources
+import love.nairain.huawei.watchface.OriginalWatchFaceExport
 import love.nairain.huawei.settings.HostRestarter
 
 /** 仅主进程 attach 后调用，默认关闭；精确版本及全部契约通过后才安装入口。 */
@@ -34,7 +35,13 @@ internal object LocalWatchFaceFeature {
         resources: android.content.res.Resources, restarter: HostRestarter) {
         try {
             val targets = LocalWatchFaceTargets(loader, version, code)
-            val runtime = LocalWatchFaceRuntime(app, targets, logger, serviceConflict, resources, restarter::watchFaceStateChanged)
+            if (version == "17.0.11.300" && code == 1700011300L) {
+                TrialWatchFacePromotion.install(framework, loader, app, resources, logger)
+            }
+            val exporter = if (version == "17.0.11.300" && code == 1700011300L)
+                OriginalWatchFaceExport.install(framework, loader, app, logger, resources) else null
+            val runtime = LocalWatchFaceRuntime(app, targets, logger, serviceConflict, resources, restarter::watchFaceStateChanged, exporter,
+                legacyLocalImport = version == "17.0.11.300" && code == 1700011300L)
             restarter.setWatchFaceBusyCheck(runtime::isRestartBlocked)
             val hooks = TransactionalHooks(framework, logger)
             hooks.install("watchface.local") {

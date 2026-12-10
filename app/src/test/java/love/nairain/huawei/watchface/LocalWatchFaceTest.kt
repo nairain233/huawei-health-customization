@@ -15,6 +15,28 @@ import org.junit.rules.TemporaryFolder
 class LocalWatchFaceTest {
     @get:Rule val temporary = TemporaryFolder()
 
+    @Test fun newIdsAvoidDeviceAndPreviouslyReservedIdentitiesAcrossRestarts() {
+        val directory = temporary.newFolder()
+        File(directory, "100000001.reserved").writeText("reserved")
+        val values = ArrayDeque(listOf(100000001, 100000002, 100000003))
+        assertEquals("100000003", LocalFaceIds(directory).reserve(setOf("100000002")) { values.removeFirst() })
+        val restarted = ArrayDeque(listOf(100000003, 100000004))
+        assertEquals("100000004", LocalFaceIds(directory).reserve(emptySet()) { restarted.removeFirst() })
+        assertEquals("reserved", File(directory, "100000001.reserved").readText())
+    }
+
+    @Test fun localIdsExcludeMemberMarkersAndTheirPreviouslyReservedAliases() {
+        val directory = temporary.newFolder()
+        File(directory, "600000001.reserved").writeText("reserved")
+        val values = ArrayDeque(listOf(100000001, 100000002, 499999999))
+        assertEquals("499999999", LocalFaceIds(directory).reserve(setOf("600000002")) { values.removeFirst() })
+        for (value in listOf(500000000, 600000001, 889491697, 999999999)) {
+            val existed = File(directory, "$value.reserved").exists()
+            assertThrows(IllegalArgumentException::class.java) { LocalFaceIds(directory).reserve(emptySet()) { value } }
+            assertEquals(existed, File(directory, "$value.reserved").exists())
+        }
+    }
+
     @Test fun legacyIdentityRecordsAreReadWithoutAllocatingOrChangingFiles() {
         val directory = temporary.newFolder()
         File(directory, "600000001.reserved").writeText("reserved\n")
@@ -195,6 +217,10 @@ class LocalWatchFaceTest {
         assertFalse(LocalWatchFaceTargets.accepts("17.0.8.300", 1700007320, true))
         assertFalse(LocalWatchFaceTargets.accepts("17.0.8.301", 1700008300, true))
         assertFalse(LocalWatchFaceTargets.accepts(null, 1700007320, true))
+        assertTrue(LocalWatchFaceTargets.accepts("17.0.11.300", 1700011300, true))
+        assertFalse(LocalWatchFaceTargets.accepts("17.0.11.300", 1700011300, false))
+        assertFalse(LocalWatchFaceTargets.accepts("17.0.11.300", 1700008320, true))
+        assertFalse(LocalWatchFaceTargets.accepts("17.0.8.320", 1700011300, true))
     }
 
     @Test fun unverifiedVersionCannotSelectNativeContracts() {
