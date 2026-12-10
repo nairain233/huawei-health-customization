@@ -22,6 +22,7 @@ internal object TrialWatchFaceDiagnostics {
             val code = pull.getDeclaredMethod("fetchResultCode")
             val path = pull.getDeclaredMethod("fetchPathName")
             val type = pull.getDeclaredMethod("getInstallationType")
+            val lastLog = java.util.concurrent.atomic.AtomicLong(-1000L)
             val hooks = TransactionalHooks(framework, logger)
             hooks.install("watchface.trial.diagnostics") {
                 fun observe(method: java.lang.reflect.Method, id: String, action: (List<Any?>) -> Unit) {
@@ -36,6 +37,14 @@ internal object TrialWatchFaceDiagnostics {
                 hooks.hook(result).setId("watchface.trial.diagnostics:download")
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
                         val value = chain.args.firstOrNull()
+                        val progress = runCatching { status.invoke(value) == 0 && code.invoke(value) == 0 }.getOrDefault(false)
+                        if (progress) {
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            val previous = lastLog.get()
+                            if (now - previous < 1000L || !lastLog.compareAndSet(previous, now)) {
+                                return@intercept chain.proceed()
+                            }
+                        }
                         fun report(stage: String) {
                             runCatching {
                                 if (value != null) {
