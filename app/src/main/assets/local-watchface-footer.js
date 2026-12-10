@@ -102,6 +102,7 @@
             if (current.exportAvailable && (!exportButton || !exportButton.isConnected)) {
                 exportButton = button.cloneNode(true);
                 exportButton.id = exportId;
+                exportButton.querySelector('.row-icon path').setAttribute('d', 'M12 15V3m-5 5 5-5 5 5M4 15v5h16v-5');
                 exportButton.addEventListener('click', function (event) {
                     if (!event.isTrusted) return;
                     render();
