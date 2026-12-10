@@ -3,9 +3,7 @@ package love.nairain.huawei.hook.feature
 import io.github.libxposed.api.XposedInterface
 import love.nairain.huawei.hook.TransactionalHooks
 import love.nairain.huawei.hook.util.ModuleLogger
-import love.nairain.huawei.watchface.HwtArchive
 import java.io.File
-import java.util.zip.ZipFile
 
 /** Read-only diagnostics for the verified 17.0.11.300 APK. No trial data is copied or changed. */
 internal object TrialWatchFaceDiagnostics {
@@ -24,7 +22,6 @@ internal object TrialWatchFaceDiagnostics {
             val code = pull.getDeclaredMethod("fetchResultCode")
             val path = pull.getDeclaredMethod("fetchPathName")
             val type = pull.getDeclaredMethod("getInstallationType")
-            val succeeded = pull.getField("PULL_SUCCEEDED").getInt(null)
             val hooks = TransactionalHooks(framework, logger)
             hooks.install("watchface.trial.diagnostics") {
                 fun observe(method: java.lang.reflect.Method, id: String, action: (List<Any?>) -> Unit) {
@@ -36,15 +33,26 @@ internal object TrialWatchFaceDiagnostics {
                 }
                 observe(start, "start") { logger.info("Watch face trial: official download requested") }
                 observe(install, "install") { logger.info("Watch face trial: official install requested") }
-                observe(result, "download") { args ->
-                    val value = args.firstOrNull()
-                    if (value != null && (status.invoke(value) == succeeded || code.invoke(value) == succeeded)) {
-                        val kind = type.invoke(value)
-                        val filename = path.invoke(value) as? String
-                        val format = classify(filename)
-                        logger.info("Watch face download: installationType=$kind, format=$format")
+                hooks.hook(result).setId("watchface.trial.diagnostics:download")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
+                        val value = chain.args.firstOrNull()
+                        fun report(stage: String) {
+                            runCatching {
+                                if (value != null) {
+                                    val state = status.invoke(value)
+                                    val resultCode = code.invoke(value)
+                                    val kind = type.invoke(value)
+                                    val filename = path.invoke(value) as? String
+                                    val format = "not-checked"
+                                    logger.info("Watch face download: stage=$stage, installationType=$kind, status=$state, resultCode=$resultCode, pathType=${pathType(filename)}, format=$format")
+                                }
+                            }
+                        }
+                        report("before")
+                        val original = chain.proceed()
+                        report("after")
+                        original
                     }
-                }
                 3
             }
         } catch (error: Throwable) {
@@ -52,18 +60,20 @@ internal object TrialWatchFaceDiagnostics {
         }
     }
 
-    private fun classify(path: String?): String {
-        if (path.isNullOrBlank()) return "no-path"
+    // Do not log path names, inspect trial cache contents, or resolve private paths.
+    private fun pathType(path: String?): String {
+        if (path.isNullOrBlank()) return "empty"
+        if (path.startsWith("content:", ignoreCase = true)) return "content-uri"
+        if (path.startsWith("file:", ignoreCase = true)) return "file-uri"
+        if (path.contains("://")) return "other-uri"
         val file = File(path)
-        if (!file.isFile) return if (file.isDirectory) "directory" else "unavailable"
-        if (file.length() !in 1..HwtArchive.MAX_ARCHIVE) return "size-out-of-range"
-        return runCatching {
-            ZipFile(file).use { zip ->
-                val description = zip.getEntry("description.xml")
-                val payload = zip.getEntry(HwtArchive.PAYLOAD)
-                if (description != null && !description.isDirectory && payload != null && !payload.isDirectory)
-                    "hwt-layout" else "other-zip"
-            }
-        }.getOrDefault("not-zip")
+        if (!file.isAbsolute) return "relative"
+        return when {
+            file.isDirectory -> "absolute-directory"
+            file.isFile && file.canRead() -> "absolute-readable-file"
+            file.isFile -> "absolute-unreadable-file"
+            file.exists() -> "absolute-other"
+            else -> "absolute-missing-or-inaccessible"
+        }
     }
 }
