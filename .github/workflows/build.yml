@@ -54,16 +54,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
-            if [[ -z "${!name}" ]]; then
-              echo "::error::Missing signing secret: $name"
-              exit 1
-            fi
-          done
           umask 077
           keystore="$RUNNER_TEMP/release.keystore"
           trap 'rm -f -- "$keystore"' EXIT
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          if [[ -z "$KEYSTORE_BASE64" && -z "$KEYSTORE_PASSWORD" && -z "$KEY_ALIAS" && -z "$KEY_PASSWORD" ]]; then
+            echo "::warning::Using a temporary test signing key; this APK cannot update a differently signed installation."
+            export KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
+            export KEY_PASSWORD="$KEYSTORE_PASSWORD"
+            export KEY_ALIAS="test"
+            keytool -genkeypair -keystore "$keystore" -storetype PKCS12 \
+              -storepass:env KEYSTORE_PASSWORD -keypass:env KEY_PASSWORD \
+              -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 3650 \
+              -dname "CN=Local Watch Face Test" -noprompt
+          else
+            for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+              if [[ -z "${!name}" ]]; then
+                echo "::error::Missing signing secret: $name"
+                exit 1
+              fi
+            done
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          fi
           build_tools="$ANDROID_HOME/build-tools/37.0.0"
           mkdir -p "app/build/outputs/signed"
           "$build_tools/zipalign" -P 16 -f 4 \
