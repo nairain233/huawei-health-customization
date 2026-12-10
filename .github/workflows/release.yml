@@ -75,7 +75,7 @@ jobs:
             --key-pass env:KEY_PASSWORD \
             --out "app/build/outputs/signed/release-${{ github.ref_name }}.apk" \
             "$RUNNER_TEMP/app-release-aligned.apk"
-          certificate=$("$build_tools/apksigner" verify --print-certs "app/build/outputs/signed/release-${{ github.ref_name }}.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          certificate=$("$build_tools/apksigner" verify --print-certs "app/build/outputs/signed/release-${{ github.ref_name }}.apk" | sed -n 's/^.*certificate SHA-256 digest: //p' | sort -u)
           expected_certificate=$(tr -d '[:space:]' < .github/signing-cert.sha256)
           if [[ "$certificate" != "$expected_certificate" ]]; then
             echo "::error::Signing certificate changed; refusing to publish an incompatible update."
