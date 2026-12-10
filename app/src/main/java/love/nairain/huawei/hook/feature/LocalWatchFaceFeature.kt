@@ -17,9 +17,6 @@ internal object LocalWatchFaceFeature {
     fun install(framework: XposedInterface, loader: ClassLoader, app: Context,
         version: String?, code: Long, enabled: Boolean, serviceConflict: Boolean, logger: ModuleLogger, restarter: HostRestarter) {
         if (!LocalWatchFaceTargets.accepts(version, code, enabled)) return
-        if (version == "17.0.11.300" && code == 1700011300L) {
-            TrialWatchFaceDiagnostics.install(framework, loader, logger)
-        }
         // 资源加载可能读取 APK；不在 Application.attach 的主线程执行。
         Thread({
             try {
@@ -38,9 +35,13 @@ internal object LocalWatchFaceFeature {
         resources: android.content.res.Resources, restarter: HostRestarter) {
         try {
             val targets = LocalWatchFaceTargets(loader, version, code)
+            if (version == "17.0.11.300" && code == 1700011300L) {
+                TrialWatchFacePromotion.install(framework, loader, app, resources, logger)
+            }
             val exporter = if (version == "17.0.11.300" && code == 1700011300L)
                 OriginalWatchFaceExport.install(framework, loader, app, logger, resources) else null
-            val runtime = LocalWatchFaceRuntime(app, targets, logger, serviceConflict, resources, restarter::watchFaceStateChanged, exporter)
+            val runtime = LocalWatchFaceRuntime(app, targets, logger, serviceConflict, resources, restarter::watchFaceStateChanged, exporter,
+                legacyLocalImport = version == "17.0.11.300" && code == 1700011300L)
             restarter.setWatchFaceBusyCheck(runtime::isRestartBlocked)
             val hooks = TransactionalHooks(framework, logger)
             hooks.install("watchface.local") {

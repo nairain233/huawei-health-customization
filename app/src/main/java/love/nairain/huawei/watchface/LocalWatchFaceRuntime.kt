@@ -30,6 +30,7 @@ internal class LocalWatchFaceRuntime(
     private val resources: android.content.res.Resources,
     private val restartStateChanged: () -> Unit,
     private val exporter: OriginalWatchFaceExport? = null,
+    private val legacyLocalImport: Boolean = false,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "LocalWatchFaceIO").apply { isDaemon = true } }
@@ -245,12 +246,12 @@ internal class LocalWatchFaceRuntime(
             if (!connected() || device() != task.device) { abort(task, -1); return@post }
             if (awaiting && task.waitingList) {
                 task.waitingList = false
-                prepare(task, snapshot[LocalInstallIdentity.ID])
+                prepare(task, snapshot)
             } else if (task.state?.verify(snapshot, observed) == true) finish(task, R.string.wf_success)
         }
     }
 
-    private fun prepare(task: Job, currentVersion: String?) {
+    private fun prepare(task: Job, snapshot: Map<String, String>) {
         val support = targets.call("support", bt) ?: return finish(task, R.string.wf_unsupported)
         val screen = targets.call("screen", support) as? String ?: return finish(task, R.string.wf_unsupported)
         val maximum = targets.call("maxVersion", support) as? String ?: ""
@@ -271,9 +272,10 @@ internal class LocalWatchFaceRuntime(
                     post { if (job === task) finish(task, R.string.wf_unsupported) }; return@execute
                 }
                 if (task.cancelled) return@execute
-                val id = LocalInstallIdentity.ID
+                val id = if (legacyLocalImport) ids.reserve(snapshot.keys + ownedIds + nativeSessions.values.map { it.state.id })
+                    else LocalInstallIdentity.ID
                 ownedIds.add(id)
-                val version = LocalInstallIdentity.version(currentVersion,
+                val version = LocalInstallIdentity.version(snapshot[id],
                     nativeSessions.values.filter { it.state.id == id }.map { it.state.version }.toSet()) {
                     targets.call("randomVersion", manager) as String
                 }
@@ -332,6 +334,18 @@ internal class LocalWatchFaceRuntime(
             post { if (job === task) abort(task, -2) }
             return null
         }
+        if (signature && legacyLocalImport) {
+            if (!session.beginLegacyTransfer()) { post { releaseIfFinished(task) }; return null }
+            try {
+                event("legacy_local_transfer_without_preapply")
+                targets.call("managerTransfer", task.hostManager, session.payloadPath, session.taskId, 1)
+            } catch (error: Exception) {
+                diagnostic("legacy_transfer", error)
+                session.cancel()
+                post { if (job === task) abort(task, -2) }
+            } finally { post { releaseIfFinished(task) } }
+            return null
+        }
         val accepted = if (signature) session.beginSignature() else session.beginContinuation()
         if (!accepted) { post { releaseIfFinished(task) }; return null }
         try {
@@ -346,10 +360,8 @@ internal class LocalWatchFaceRuntime(
         val session = payloadDispatch.get()?.takeIf { it.taskId == identity } ?: return true
         val payload = (value as? Map<*, *>)?.get(HwtArchive.PAYLOAD)
         if (session.cache(payload)) {
-            if (love.nairain.huawei.BuildConfig.DEBUG) {
-                job?.takeIf { it.native === session }?.payloadDigest = LocalSignatureEvidence.digest(payload as ByteArray)
-                event("native_payload_ready")
-            }
+            job?.takeIf { it.native === session }?.payloadDigest = LocalSignatureEvidence.digest(payload as ByteArray)
+            event("native_payload_ready")
             return true
         }
         val task = job?.takeIf { it.native === session }
@@ -367,12 +379,10 @@ internal class LocalWatchFaceRuntime(
         val raw = targets.call("readSignature", targets.call("signature"), id, version) as? String
         val code = LocalImportFailure.signatureResult(raw)
         event("signature_response", code)
-        if (love.nairain.huawei.BuildConfig.DEBUG) {
-            val evidence = LocalSignatureEvidence.inspect(raw, session.state.id, session.state.version, task.payloadDigest)
-            event("signature_identity_${evidence.identity}")
-            event("signature_hash_${evidence.hash}")
-            evidence.status?.let { event("signature_content_status", it) }
-        }
+        val evidence = LocalSignatureEvidence.inspect(raw, session.state.id, session.state.version, task.payloadDigest)
+        event("signature_identity_${evidence.identity}")
+        event("signature_hash_${evidence.hash}")
+        evidence.status?.let { event("signature_content_status", it) }
         if (code == 0) return
         session.cancel()
         post {
@@ -421,7 +431,6 @@ internal class LocalWatchFaceRuntime(
 
     /** 观察真正序列化前的对象；false 参数之外，再核实签名字段确实为空。 */
     fun nativeCommand(receiver: Any?, args: List<Any?>) {
-        if (!love.nairain.huawei.BuildConfig.DEBUG) return
         val task = job ?: return
         val session = task.native ?: return
         val info = args[0] ?: return

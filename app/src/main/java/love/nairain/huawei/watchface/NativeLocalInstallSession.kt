@@ -13,6 +13,7 @@ internal class NativeLocalInstallSession(val state: LocalInstallState, val paylo
     private var continuationPending = false
     private var continuationRunning = false
     private var firstApply = false
+    private var legacyPrepared = false
     private var secondApply = false
     private var transferPending = false
     private var transferScheduled = false
@@ -29,7 +30,7 @@ internal class NativeLocalInstallSession(val state: LocalInstallState, val paylo
         private set
     @Volatile var hostReused = false
         private set
-    @get:Synchronized val commandIssued get() = firstApply
+    @get:Synchronized val commandIssued get() = firstApply || transferStarted
     @get:Synchronized val observesFileCallbacks get() = transferStarted && !transferEnded && !cancelled
 
     fun matches(id: String?, version: String?) = id == state.id && version == state.version
@@ -63,6 +64,15 @@ internal class NativeLocalInstallSession(val state: LocalInstallState, val paylo
         return true
     }
 
+    /** 旧版本地导入顺序：缓存载荷后直接传输，不先发送带设计师签名的应用命令。 */
+    @Synchronized fun beginLegacyTransfer(): Boolean {
+        if (!signaturePending) return false
+        signaturePending = false
+        if (cancelled || !cacheReady || firstApply || legacyPrepared) return false
+        legacyPrepared = true
+        return true
+    }
+
     @Synchronized fun signatureReturned() { signatureRunning = false }
 
     @Synchronized fun beginContinuation(): Boolean {
@@ -92,7 +102,7 @@ internal class NativeLocalInstallSession(val state: LocalInstallState, val paylo
 
     /** 设计师入口与可能重复的 105 分支共享同一个传输许可。 */
     @Synchronized fun scheduleTransfer(): Boolean {
-        if (cancelled || !firstApply || transferScheduled) return false
+        if (cancelled || (!firstApply && !legacyPrepared) || transferScheduled) return false
         transferScheduled = true
         transferPending = true
         return state.readyToTransfer()
@@ -149,5 +159,5 @@ internal class NativeLocalInstallSession(val state: LocalInstallState, val paylo
     @Synchronized fun canRelease(): Boolean = !payloadRunning && !signaturePending && !signatureRunning &&
         !continuationPending && !continuationRunning && !transferPending && !transferDispatchRunning && callbacksRunning == 0 &&
         (!stopRequested || stopped || (transferEnded && stopReturned)) &&
-        (!firstApply || transferEnded || stopped)
+        (!(firstApply || transferStarted) || transferEnded || stopped)
 }

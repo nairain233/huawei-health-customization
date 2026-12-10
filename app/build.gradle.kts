@@ -18,8 +18,8 @@ extensions.configure<ApplicationExtension> {
         applicationId = "love.nairain.huawei"
         minSdk = 28
         targetSdk = 37
-        versionCode = 22
-        versionName = "2.2"
+        versionCode = 23
+        versionName = "2.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -85,7 +85,7 @@ dependencies {
 
 // 可选的真实 APK 定位测试：桌面 native 库由验证环境提供，不打包进模块。
 tasks.withType<Test>().configureEach {
-    listOf("scan.native", "scan.apk", "scan.resources", "scan.output", "scan.fixture", "scan.structure", "scan.version").forEach { key ->
+    listOf("scan.native", "scan.apk", "scan.resources", "scan.output", "scan.fixture", "scan.structure", "scan.version", "scan.hwt").forEach { key ->
         systemProperty(key, providers.gradleProperty(key).getOrElse(""))
     }
 }

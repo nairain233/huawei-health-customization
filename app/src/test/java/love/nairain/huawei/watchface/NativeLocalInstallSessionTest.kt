@@ -4,6 +4,54 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeLocalInstallSessionTest {
+    @Test fun legacyRouteTransfersBeforeApplyingWithoutSignedPreapply() {
+        val session = session()
+        assertFalse(session.beginLegacyTransfer())
+        assertTrue(session.cache(byteArrayOf(1)))
+        session.payloadReturned()
+        assertTrue(session.beginLegacyTransfer())
+        assertFalse(session.beginLegacyTransfer())
+        assertFalse(session.beginSignature())
+        assertFalse(session.apply(true))
+        assertFalse(session.commandIssued)
+        assertTrue(session.scheduleTransfer())
+        assertFalse(session.scheduleTransfer())
+        assertTrue(session.beginTransfer())
+        assertTrue(session.commandIssued)
+        session.transferReturned()
+        assertFalse(session.canRelease())
+        assertFalse(session.apply(false))
+        assertTrue(session.transferred())
+        assertTrue(session.apply(false))
+        assertTrue(session.permitsOperation(false))
+        assertFalse(session.permitsOperation(true))
+        assertTrue(session.applied())
+        assertTrue(session.state.verify(mapOf(session.state.id to session.state.version)))
+        assertTrue(session.canRelease())
+    }
+
+    @Test fun cancelledLegacyDispatchCannotStartOrReleaseRunningTransferEarly() {
+        val queued = session()
+        assertTrue(queued.cache(byteArrayOf(1)))
+        queued.payloadReturned()
+        queued.cancel()
+        assertFalse(queued.beginLegacyTransfer())
+        assertFalse(queued.scheduleTransfer())
+        assertTrue(queued.canRelease())
+        val running = session()
+        assertTrue(running.cache(byteArrayOf(1)))
+        running.payloadReturned()
+        assertTrue(running.beginLegacyTransfer())
+        assertTrue(running.scheduleTransfer())
+        assertTrue(running.beginTransfer())
+        running.transferReturned()
+        running.cancel()
+        assertFalse(running.canRelease())
+        running.stopResponse(20003, running.taskId)
+        assertTrue(running.canRelease())
+        assertFalse(running.apply(false))
+    }
+
     private fun session(id: String = "123456789", version: String = "3.7.2") =
         NativeLocalInstallSession(LocalInstallState(id, version), "/private/job/unpacked/com.huawei.watchface")
 

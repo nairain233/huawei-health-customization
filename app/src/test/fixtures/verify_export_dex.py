@@ -16,6 +16,14 @@ EXPECTED = {
     (TASK, 'fetchOption', '()I'): False,
     (RESULT, 'fetchPathName', '()Ljava/lang/String;'): False,
     (RESULT, 'fetchStatus', '()I'): False,
+    (BASE + 'l2;', 'd', '(' + BASE + 'mvp/model/datatype/TryoutBean;)V'): False,
+    (BASE + 'l2;', 'b', '()V'): False,
+    (BASE + 'l2;', 'a', '()V'): False,
+    (BASE + 'l2;', 'a', '(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V'): False,
+    (BASE + 'l2;', 'b', '(ILjava/lang/Object;)V'): False,
+    (BASE + 'api/HwWatchFaceManager;', 'notifyTryOutWatchFacePaid', '(Ljava/lang/String;Ljava/lang/String;' + BASE + 'utils/callback/IBaseResponseCallback;)V'): False,
+    (BASE + 'mvp/model/datatype/TryoutBean;', 'getTryOutHiTopId', '()Ljava/lang/String;'): False,
+    (BASE + 'mvp/model/datatype/TryoutBean;', 'getVersion', '()Ljava/lang/String;'): False,
 }
 
 
@@ -87,7 +95,7 @@ def verify(apk):
     assert found.keys() == EXPECTED.keys(), ('missing definitions', EXPECTED.keys() - found.keys())
     for key, dex in found.items():
         print('PASS', dex, ''.join(key))
-    print('Verified all six export hook contracts.')
+    print('Verified all', len(EXPECTED), 'export and trial conversion method contracts.')
 
 
 if __name__ == '__main__':
