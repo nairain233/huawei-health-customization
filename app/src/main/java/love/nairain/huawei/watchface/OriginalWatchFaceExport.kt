@@ -125,12 +125,38 @@ internal class OriginalWatchFaceExport private constructor(
             }
             reason = "EXPORT_QUEUE"
             val extension = if (isHwt) "hwt" else "bin"
-            worker.execute { write(destination, stage, extension) }
+            worker.execute { validateAndWrite(destination, stage, extension) }
             temporary = null
         } catch (error: Exception) {
             logger.warn("Original watch face export skipped: reason=$reason, error=${error.javaClass.simpleName}")
             notify(R.string.wf_export_skip, reason)
         } finally { temporary?.delete() }
+    }
+
+    private fun validateAndWrite(destination: Destination, stage: File, extension: String) {
+        if (extension != "hwt") {
+            write(destination, stage, extension)
+            return
+        }
+        var scratch: File? = null
+        try {
+            // Use the same archive checks as local import without changing the original bytes.
+            val root = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "watchface-verify-").toFile()
+            scratch = root
+            HwtArchive.extract(stage, File(root, "contents"))
+        } catch (error: Exception) {
+            logger.warn("Original watch face import check failed: ${error.javaClass.simpleName}")
+            if (!destination.allowRawBackup) {
+                stage.delete()
+                notify(R.string.wf_export_skip, "IMPORT_VALIDATION_FAILED")
+                return
+            }
+            write(destination, stage, "bin")
+            return
+        } finally {
+            scratch?.deleteRecursively()
+        }
+        write(destination, stage, "hwt")
     }
 
     private fun write(destination: Destination, stage: File, extension: String) {
