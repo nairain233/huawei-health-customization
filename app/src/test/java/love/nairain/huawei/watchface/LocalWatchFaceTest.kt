@@ -25,6 +25,17 @@ class LocalWatchFaceTest {
         assertEquals("reserved", File(directory, "100000001.reserved").readText())
     }
 
+    @Test fun localIdsExcludeMemberMarkersAndTheirPreviouslyReservedAliases() {
+        val directory = temporary.newFolder()
+        File(directory, "600000001.reserved").writeText("reserved")
+        val values = ArrayDeque(listOf(100000001, 100000002, 499999999))
+        assertEquals("499999999", LocalFaceIds(directory).reserve(setOf("600000002")) { values.removeFirst() })
+        for (value in listOf(500000000, 600000001, 889491697, 999999999)) {
+            assertThrows(IllegalArgumentException::class.java) { LocalFaceIds(directory).reserve(emptySet()) { value } }
+            assertFalse(File(directory, "$value.reserved").exists())
+        }
+    }
+
     @Test fun legacyIdentityRecordsAreReadWithoutAllocatingOrChangingFiles() {
         val directory = temporary.newFolder()
         File(directory, "600000001.reserved").writeText("reserved\n")
