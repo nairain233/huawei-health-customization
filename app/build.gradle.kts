@@ -37,7 +37,7 @@ extensions.configure<ApplicationExtension> {
         }
     }
     compileOptions {
-        // �������й��������ֽ���Ŀ�꣬���� UI Ǩ����������������
+        // 保持现有工具链和字节码目标，不随 UI 迁移升级构建依赖。
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
@@ -46,9 +46,9 @@ extensions.configure<ApplicationExtension> {
         compose = true
     }
     lint {
-        // �������������Ҫ������֤������ΪԴ�������澯������
+        // 构建插件升级需要单独验证，不作为源码质量告警处理。
         disable += "AndroidGradlePluginVersion"
-        // �̶���������������������֤��Զ�˷����°汾��Ӧʹ���й���ʧ�ܡ�
+        // 固定依赖按独立升级任务验证，远端发布新版本不应使既有构建失败。
         disable += "GradleDependency"
         warningsAsErrors = true
     }
@@ -71,7 +71,7 @@ dependencies {
     implementation(libs.androidx.savedstate)
     implementation(libs.miuix.ui)
     implementation(libs.miuix.preference)
-    // ��ʽʹ�� Miuix ���еķ����¼�������������������ͨ Dialog��������·�ɿ�ܡ�
+    // 显式使用 Miuix 已有的返回事件依赖，适配宿主内普通 Dialog；不引入路由框架。
     implementation(libs.androidx.navigationevent)
     implementation(libs.androidx.navigationevent.compose)
     compileOnly(libs.libxposed.api)
@@ -83,7 +83,7 @@ dependencies {
     androidTestImplementation(libs.compose.ui.test)
 }
 
-// ��ѡ����ʵ APK ��λ���ԣ����� native ������֤�����ṩ���������ģ�顣
+// 可选的真实 APK 定位测试：桌面 native 库由验证环境提供，不打包进模块。
 tasks.withType<Test>().configureEach {
     listOf("scan.native", "scan.apk", "scan.resources", "scan.output", "scan.fixture", "scan.structure", "scan.version", "scan.hwt").forEach { key ->
         systemProperty(key, providers.gradleProperty(key).getOrElse(""))

@@ -15,13 +15,13 @@ class NativeLocalInstallSessionTest {
 
     @Test fun progress100ThenAnonymous107AllowsApplyButDoesNotClaimInstallation() {
         val session = legacyTransfer()
-        assertFalse(session.observeTransportComplete()) // �޴��ط� 107��
+        assertFalse(session.observeTransportComplete()) // 无待回放 107。
         assertEquals(LocalInstallState.Phase.TRANSFERRING, session.state.phase)
-        assertFalse(session.apply(false)) // 100% ���ܴ��� 107��
+        assertFalse(session.apply(false)) // 100% 不能代替 107。
         assertEquals(NativeLocalInstallSession.CompletionRoute.ACCEPT, session.anonymousTransferCompletion())
         assertTrue(session.transferred())
         assertTrue(session.apply(false))
-        assertFalse(session.state.verify(mapOf(session.state.id to session.state.version))) // �����豸Ӧ�û�ִ��
+        assertFalse(session.state.verify(mapOf(session.state.id to session.state.version))) // 尚无设备应用回执。
         assertTrue(session.applied())
         assertTrue(session.state.verify(mapOf(session.state.id to session.state.version)))
         assertEquals(NativeLocalInstallSession.CompletionRoute.IGNORE, session.anonymousTransferCompletion())
@@ -134,13 +134,13 @@ class NativeLocalInstallSessionTest {
         applying(session)
         assertTrue(session.permitsOperation(true))
         assertFalse(session.permitsOperation(false))
-        assertTrue(session.scheduleTransfer()) // ԭ�������״� apply�����ȴ� 105��
-        assertFalse(session.scheduleTransfer()) // �ٵ� 105 �������ڶ��δ��䡣
+        assertTrue(session.scheduleTransfer()) // 原生紧接首次 apply，不等待 105。
+        assertFalse(session.scheduleTransfer()) // 迟到 105 不启动第二次传输。
         session.continuationReturned()
         assertTrue(session.beginTransfer())
         session.transferReturned()
         assertFalse(session.apply(false))
-        assertTrue(session.transferred()) // 107������Ȩԭ���ڶ��� apply��
+        assertTrue(session.transferred()) // 107；仅授权原生第二次 apply。
         assertTrue(session.apply(false))
         assertFalse(session.permitsOperation(true))
         assertTrue(session.permitsOperation(false))
@@ -186,7 +186,7 @@ class NativeLocalInstallSessionTest {
         session.cancel()
         assertFalse(session.canRelease())
         session.signatureReturned()
-        assertFalse(session.canRelease()) // ���߳�������δ���ӡ�
+        assertFalse(session.canRelease()) // 主线程续接尚未出队。
         assertFalse(session.beginContinuation())
         assertFalse(session.apply(true))
         assertTrue(session.canRelease())
@@ -248,12 +248,12 @@ class NativeLocalInstallSessionTest {
     @Test fun progressAndDuplicateCallbacksCannotClaimSuccess() {
         val session = session()
         transferring(session)
-        assertFalse(session.applied()) // ��ʹ UI ����Ϊ 100��Ҳû�еڶ���Ӧ�óɹ���
+        assertFalse(session.applied()) // 即使 UI 进度为 100，也没有第二次应用成功。
         assertFalse(session.state.verify(mapOf(session.state.id to session.state.version)))
         assertTrue(session.transferred())
         assertFalse(session.transferred())
         assertTrue(session.apply(false))
-        session.cancel() // �����ѽ��������ڶ���Ӧ��ʧ�ܡ�
+        session.cancel() // 传输已结束，但第二次应用失败。
         assertFalse(session.applied())
         assertTrue(session.canRelease())
     }
@@ -313,13 +313,13 @@ class NativeLocalInstallSessionTest {
     @Test fun successfulFileResultAllowsApplyWithoutSeparate107() {
         val session = session()
         transferring(session)
-        session.observeTransportComplete() // 100% �Բ���ֱ��Ӧ�á�
+        session.observeTransportComplete() // 100% 仍不能直接应用。
         assertFalse(session.apply(false))
         assertFalse(session.fileTransferResult(0))
         assertTrue(session.fileTransferResult(1))
         assertTrue(session.apply(false))
         assertFalse(session.fileTransferResult(1))
-        assertFalse(session.transferred()) // �ٵ��� 107 �����ٴ��ƽ���
+        assertFalse(session.transferred()) // 迟到的 107 不能再次推进。
         assertFalse(session.apply(false))
         assertTrue(session.applied())
     }
@@ -350,7 +350,7 @@ class NativeLocalInstallSessionTest {
         session.requestStop()
         val callback = Any()
         assertTrue(session.bindStopCallback(callback))
-        assertFalse(session.bindStopCallback(Any())) // ��������ֹͣ�����滻�ѷ�������Ļص����ݡ�
+        assertFalse(session.bindStopCallback(Any())) // 后续宿主停止不能替换已发出命令的回调身份。
         assertFalse(session.canRelease())
         assertFalse(session.acceptsStopResponse(Any(), session.taskId))
         assertFalse(session.acceptsStopResponse(callback, "other"))
@@ -358,7 +358,7 @@ class NativeLocalInstallSessionTest {
         session.callbackStarted()
         session.stopResponse(20003, session.taskId)
         assertFalse(session.canRelease())
-        assertFalse(session.acceptsStopResponse(callback, session.taskId)) // �ٵ��ظ�ֹͣ�����ٴ�����������
+        assertFalse(session.acceptsStopResponse(callback, session.taskId)) // 迟到重复停止不能再次重置宿主。
         session.callbackReturned()
         assertTrue(session.canRelease())
     }

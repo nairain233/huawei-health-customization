@@ -21,7 +21,7 @@ import java.util.UUID
 import java.util.WeakHashMap
 import java.util.concurrent.Executors
 
-/** ҳ�淴�������̸߳��£�ԭ�����߳������ɶ����Ựͬ����ҳ��ֻ���������á� */
+/** 页面反馈在主线程更新；原生跨线程许可由独立会话同步，页面只持有弱引用。 */
 internal class LocalWatchFaceRuntime(
     private val app: Context,
     private val targets: LocalWatchFaceTargets,
@@ -39,9 +39,9 @@ internal class LocalWatchFaceRuntime(
     private val ids = LocalFaceIds(File(root, "ids"))
     private val pages = WeakHashMap<Activity, Page>()
     private val ownedIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    // ������С���������ɣ���ֹ�ѽ�������ĳٵ�ԭ�����ӣ�������ҳ����ļ����ݡ�
+    // 仅保留小型身份许可，阻止已结束任务的迟到原生续接，不持有页面或文件内容。
     private val nativeSessions = java.util.concurrent.ConcurrentHashMap<String, NativeLocalInstallSession>()
-    // ����ǵ�ǰͬ��ԭ���ص�����Դ����������Ȩ���̰߳�װ������
+    // 仅标记当前同步原生回调的来源，不用它授权跨线程安装操作。
     private val callbackDispatch = ThreadLocal<NativeLocalInstallSession>()
     private val payloadDispatch = ThreadLocal<NativeLocalInstallSession>()
     private var ready = false
@@ -54,7 +54,7 @@ internal class LocalWatchFaceRuntime(
     private val bt get() = checkNotNull(targets.call("bt", null, app))
     private val config get() = checkNotNull(targets.call("config", null, app))
 
-    /** �����̲߳�ѯ�����չʾ��ҳ�����ټ������ǲ�����ԭ���Ự���ͷš� */
+    /** 仅主线程查询；结果展示、页面销毁及隔离标记不代表原生会话已释放。 */
     fun isRestartBlocked(): Boolean = pending.get() != null || job != null || uncertainTransfer || exporter?.isChoosing() == true
 
     private class Page(activity: Activity, web: WebView, var message: String) {
@@ -105,7 +105,7 @@ internal class LocalWatchFaceRuntime(
         }
     }
 
-    @android.annotation.SuppressLint("DiscouragedApi") // ��Դ�����Ѻ���������ģ�� R �޷����ã�����ʧ��ʱ������ڡ�
+    @android.annotation.SuppressLint("DiscouragedApi") // 资源属于已核验宿主，模块 R 无法引用；名称失配时跳过入口。
     fun attach(activity: Activity) {
         if (closed || pages.containsKey(activity)) return
         val webId = activity.resources.getIdentifier("web_view", "id", app.packageName)
@@ -207,7 +207,7 @@ internal class LocalWatchFaceRuntime(
     private fun confirm(task: Job) {
         val activity = task.page.activity.get()?.takeUnless { it.isFinishing || it.isDestroyed }
             ?: return finish(task, R.string.wf_cancelled)
-        task.deadline = Long.MAX_VALUE // �û��Ķ�ȷ�Ͽ�ʱ���ư�װ��ʱ��
+        task.deadline = Long.MAX_VALUE // 用户阅读确认框时不计安装超时。
         task.stage = LocalImportFailure.Stage.CONFIRMING
         task.page.feedback.dismiss()
         val dialog = AlertDialog.Builder(LocalImportFeedback.themed(activity))
@@ -231,7 +231,7 @@ internal class LocalWatchFaceRuntime(
         targets.call("refresh", bt)
     }
 
-    /** �� reportSuccessFaceInfo ���ץȡ�ѽ�����ɵĿ��գ�����ѻ��浱������ȷ�ϡ� */
+    /** 在 reportSuccessFaceInfo 入口抓取已解析完成的快照，避免把缓存当作本次确认。 */
     fun listed() {
         val task = job ?: return
         val awaiting = task.waitingList
@@ -317,7 +317,7 @@ internal class LocalWatchFaceRuntime(
         }
     }
 
-    /** ֻ�޸ı��������ɣ�����ԭ�����ʦ����ԭ��ִ�С� */
+    /** 只修改本任务许可；其余原生设计师续接原样执行。 */
     fun nativeStep(receiver: Any?, args: List<Any?>, signature: Boolean, proceed: () -> Any?): Any? {
         val identity = (args[if (signature) 2 else 3] as? StringBuilder)?.toString()
         val session = identity?.let(nativeSessions::get) ?: return proceed()
@@ -370,7 +370,7 @@ internal class LocalWatchFaceRuntime(
         return false
     }
 
-    /** ǩ������������ԭ�����ã�ֻ��ȡҵ���룬ʧ��ʱ��ֹ����Ŷӵİ�װ���ӡ� */
+    /** 签名管理器仍由原生调用；只读取业务码，失败时阻止随后排队的安装续接。 */
     fun signatureResponse(id: String?, version: String?) {
         val task = job ?: return
         val session = task.native ?: return
@@ -409,7 +409,7 @@ internal class LocalWatchFaceRuntime(
         val allowed = session.apply(args[6] == true)
         if (allowed) post {
             if (job === task && !task.resultShown) {
-                // �������� 60 �����ã�ȷ��ȡ������ƥ�䵱ǰ���ݲ�����ԭ��ֹͣ��
+                // 早于宿主 60 秒重置，确保取消仍能匹配当前身份并进入原生停止。
                 task.deadline = SystemClock.elapsedRealtime() + 45_000
                 show(task.page, R.string.wf_applying)
                 event(if (args[6] == true) "native_apply_signed" else "native_apply_transferred")
@@ -429,7 +429,7 @@ internal class LocalWatchFaceRuntime(
             !session.permitsOperation(args[4] == true)
     }
 
-    /** �۲��������л�ǰ�Ķ���false ����֮�⣬�ٺ�ʵǩ���ֶ�ȷʵΪ�ա� */
+    /** 观察真正序列化前的对象；false 参数之外，再核实签名字段确实为空。 */
     fun nativeCommand(receiver: Any?, args: List<Any?>) {
         val task = job ?: return
         val session = task.native ?: return
@@ -445,7 +445,7 @@ internal class LocalWatchFaceRuntime(
             args[3] === targets.callback("app", task.hostManager!!)) event("native_api_transfer")
     }
 
-    /** ��ǰ����ֻʹ�ñ����غ�·�������ʦ��ڼ��ظ� 105 ��๲ͬ����һ�δ��䡣 */
+    /** 当前任务只使用本地载荷路径，设计师入口及重复 105 最多共同发起一次传输。 */
     fun nativeTransfer(receiver: Any?, args: List<Any?>, proceed: (List<Any?>) -> Any?): Any? {
         val session = (args[1] as? String)?.let(nativeSessions::get) ?: return proceed(args)
         val task = job
@@ -472,7 +472,7 @@ internal class LocalWatchFaceRuntime(
         when (session.transferRoute(task?.native === session, false, args[0])) {
             NativeLocalInstallSession.TransferRoute.ORIGINAL -> return proceed()
             NativeLocalInstallSession.TransferRoute.SKIP -> {
-                // ���Ŷӵ�ȡ���ı�����������ӣ����ܽ���ļ�������
+                // 已排队但取消的本任务仍需出队，才能解除文件保留。
                 if (task?.native === session) { session.beginTransfer(); post { releaseIfFinished(task) } }
                 return null
             }
@@ -491,7 +491,7 @@ internal class LocalWatchFaceRuntime(
         }
     }
 
-    /** 107 ԭ�ص�����ִ�У�ֻ��ǰ��¼���ɣ�ʹ��ڶ��� apply ��ͨ�������� */
+    /** 107 原回调继续执行；只提前记录许可，使其第二次 apply 能通过守卫。 */
     fun btResponse(receiver: Any?, code: Int, info: Any?) {
         val task = job ?: return
         val session = task.native ?: return
@@ -509,7 +509,7 @@ internal class LocalWatchFaceRuntime(
         val session = if (code == 107 && info != null && targets.infoClass.isInstance(info)) {
             nativeSessions["${targets.call("infoId", info)}_${targets.call("infoVersion", info)}"]?.takeUnless { it.hostReused }
         } else if (code == 107 && job?.lockedHost == true) {
-            // ������ȷ֧�� null ����� 107����󶨶�ռ���񣬲��ȴ���������ļ�����֤�ݡ�
+            // 宿主明确支持 null 对象的 107；须绑定独占任务，并等待该任务的文件传输证据。
             val active = identityFreeTransferSession(receiver) ?: return null
             when (active.anonymousTransferCompletion()) {
                 NativeLocalInstallSession.CompletionRoute.ACCEPT -> {
@@ -523,7 +523,7 @@ internal class LocalWatchFaceRuntime(
                 NativeLocalInstallSession.CompletionRoute.IGNORE -> return null
             }
         } else null
-        // ���� 107 ��֧���Ƚ� ID���ɰ汾�Ի�ر������񵯴��������ٴ�Ӧ�á�
+        // 宿主 107 分支仅比较 ID；旧版本仍会关闭新任务弹窗并尝试再次应用。
         if (session != null && job?.native !== session) return null
         val previous = callbackDispatch.get()
         if (session != null) callbackDispatch.set(session)
@@ -570,7 +570,7 @@ internal class LocalWatchFaceRuntime(
 
     fun nativeInstallResponse(receiver: Any?, code: Int, identity: Any?, proceed: () -> Any?): Any? {
         val session = (identity as? String)?.let(nativeSessions::get)?.takeUnless { it.hostReused }
-        // ͬһ��ԭ����λ�ľɰ汾�ص�������д�°汾�İ�װ���ݡ�
+        // 同一个原生槽位的旧版本回调不能重写新版本的安装身份。
         if (session != null && job?.native !== session) return null
         val previous = callbackDispatch.get()
         if (session != null) callbackDispatch.set(session)
@@ -660,7 +660,7 @@ internal class LocalWatchFaceRuntime(
         val session = task.native ?: return
         if (!LocalImportFailure.missingIdentityError(task.state, task.lockedHost, task.cancelled,
                 connected() && device() == task.device, code, identity)) return
-        // ֻ�۲������ԵǼǵ�ԭ���ص������Ƴ��������� reportForUi��
+        // 只观察宿主仍登记的原生回调，不移除、不消费 reportForUi。
         val owned = synchronized(checkNotNull(targets.call("callbackLock"))) {
             val callbacks = targets.operateCallbacks.get(task.hostBt) as Map<*, *>
             callbacks[session.taskId] === targets.callback("install", task.hostManager!!)
@@ -729,7 +729,7 @@ internal class LocalWatchFaceRuntime(
     private fun releaseIfFinished(task: Job) {
         if (job === task && task.resultShown) requestNativeCancel(task)
         if (job !== task || !task.resultShown || task.native?.canRelease() == false) return
-        // һ��ԭ�����������װ״ֻ̬��ԭ����ɻ�ֹͣ�ص��ָ���
+        // 一旦原生发过命令，安装状态只由原生完成或停止回调恢复。
         if (task.lockedHost && !task.commandIssued && targets.call("state", manager) == 2 &&
             (task.state == null || targets.call("currentId", manager) == task.state?.id)) {
             targets.call("setState", manager, 0)
@@ -775,11 +775,11 @@ internal class LocalWatchFaceRuntime(
         pending.clear()
         ready = false
         if (initializing) worker.shutdown()
-        // ԭ��ֹͣ���Ŷ����ӿ�������ҳ�����٣������ػ�ִ��������ɰ�ȫ������
+        // 原生停止和排队续接可能晚于页面销毁；保持守护执行器以完成安全清理。
     }
 
     private fun connected() = targets.call("connected", manager) == true
-    // ֻ���ڴ��бȽϵ�ǰ�����豸����ʹ���˺��е��ֻ� deviceId����д����־����̡�
+    // 只在内存中比较当前穿戴设备，不使用账号中的手机 deviceId，不写入日志或磁盘。
     private fun device(): String {
         val info = targets.call("device", targets.call("api", null, app)) as? Map<*, *> ?: return ""
         return ((info["device_Identify"] as? String)?.takeIf { it.isNotBlank() }
