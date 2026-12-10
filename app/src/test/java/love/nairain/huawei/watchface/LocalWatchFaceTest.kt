@@ -31,8 +31,9 @@ class LocalWatchFaceTest {
         val values = ArrayDeque(listOf(100000001, 100000002, 499999999))
         assertEquals("499999999", LocalFaceIds(directory).reserve(setOf("600000002")) { values.removeFirst() })
         for (value in listOf(500000000, 600000001, 889491697, 999999999)) {
+            val existed = File(directory, "$value.reserved").exists()
             assertThrows(IllegalArgumentException::class.java) { LocalFaceIds(directory).reserve(emptySet()) { value } }
-            assertFalse(File(directory, "$value.reserved").exists())
+            assertEquals(existed, File(directory, "$value.reserved").exists())
         }
     }
 
