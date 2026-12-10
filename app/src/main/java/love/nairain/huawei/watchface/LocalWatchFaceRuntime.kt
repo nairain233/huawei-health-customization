@@ -335,15 +335,18 @@ internal class LocalWatchFaceRuntime(
             return null
         }
         if (signature && legacyLocalImport) {
-            if (!session.beginLegacyTransfer()) { post { releaseIfFinished(task) }; return null }
-            try {
-                event("legacy_local_transfer_without_preapply")
-                targets.call("managerTransfer", task.hostManager, session.payloadPath, session.taskId, 1)
+            if (!session.beginLegacyInstall()) { post { releaseIfFinished(task) }; return null }
+            post { try {
+                if (job === task && !task.cancelled && !session.cancelled) {
+                    event("native_local_install_request")
+                    targets.call("blockApply", task.hostManager, session.state.id, session.state.version,
+                        2, "", false, 0, false)
+                }
             } catch (error: Exception) {
                 diagnostic("legacy_transfer", error)
                 session.cancel()
                 post { if (job === task) abort(task, -2) }
-            } finally { post { releaseIfFinished(task) } }
+            } finally { releaseIfFinished(task) } }
             return null
         }
         val accepted = if (signature) session.beginSignature() else session.beginContinuation()

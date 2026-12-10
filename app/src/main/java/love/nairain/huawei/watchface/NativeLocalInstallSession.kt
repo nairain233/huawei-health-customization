@@ -68,8 +68,8 @@ internal class NativeLocalInstallSession(val state: LocalInstallState, val paylo
         return true
     }
 
-    /** 旧版本地导入顺序：缓存载荷后直接传输，不先发送带设计师签名的应用命令。 */
-    @Synchronized fun beginLegacyTransfer(): Boolean {
+    /** 本地载荷就绪后先声明安装身份，等待设备 105 请求接收文件。 */
+    @Synchronized fun beginLegacyInstall(): Boolean {
         if (!signaturePending) return false
         signaturePending = false
         if (cancelled || !cacheReady || firstApply || legacyPrepared) return false
@@ -95,6 +95,10 @@ internal class NativeLocalInstallSession(val state: LocalInstallState, val paylo
             if (!continuationRunning || firstApply) return false
             firstApply = true
         } else {
+            if (legacyPrepared && !firstApply && state.phase == LocalInstallState.Phase.APPLYING) {
+                firstApply = true
+                return true
+            }
             if (!transferEnded || secondApply || state.phase != LocalInstallState.Phase.APPLYING_TRANSFERRED) return false
             secondApply = true
         }
@@ -102,11 +106,12 @@ internal class NativeLocalInstallSession(val state: LocalInstallState, val paylo
     }
 
     @Synchronized fun permitsOperation(signed: Boolean): Boolean = !cancelled &&
-        if (signed) firstApply && !secondApply else secondApply
+        if (signed) !legacyPrepared && firstApply && !secondApply
+        else secondApply || (legacyPrepared && firstApply && !transferEnded)
 
     /** 设计师入口与可能重复的 105 分支共享同一个传输许可。 */
     @Synchronized fun scheduleTransfer(): Boolean {
-        if (cancelled || (!firstApply && !legacyPrepared) || transferScheduled) return false
+        if (cancelled || !firstApply || transferScheduled) return false
         transferScheduled = true
         transferPending = true
         return state.readyToTransfer()
