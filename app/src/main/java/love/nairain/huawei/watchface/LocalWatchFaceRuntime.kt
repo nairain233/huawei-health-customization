@@ -89,6 +89,7 @@ internal class LocalWatchFaceRuntime(
     }
 
     fun initialize(onFailure: () -> Unit) {
+        exporter?.onStateChanged = { updateButtons(); restartStateChanged() }
         worker.execute {
             try {
                 check(root.isDirectory || root.mkdirs())
