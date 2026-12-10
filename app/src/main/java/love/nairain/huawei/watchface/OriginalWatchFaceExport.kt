@@ -67,39 +67,54 @@ internal class OriginalWatchFaceExport private constructor(
     fun detach(activity: Activity) { if (pending.get() === activity) pending.clear() }
     fun close() { pending.clear(); armed.set(null) }
 
-    private fun notify(id: Int) { main.post { Toast.makeText(app, resources.getString(id), Toast.LENGTH_LONG).show() } }
+    private fun notify(id: Int, reason: String? = null) {
+        main.post {
+            val message = resources.getString(id) + (reason?.let { " ($it)" } ?: "")
+            Toast.makeText(app, message, Toast.LENGTH_LONG).show()
+        }
+    }
 
     private fun snapshot(path: String?, expected: String?) {
         val destination = armed.get() ?: return
         if (SystemClock.elapsedRealtime() > destination.expires) { armed.compareAndSet(destination, null); return }
         if (!armed.compareAndSet(destination, null)) return
         var temporary: File? = null
+        var reason = "PATH_MISSING"
         try {
-            require(!path.isNullOrBlank() && !expected.isNullOrBlank() && expected.matches(Regex("[a-fA-F0-9]{64}")))
+            require(!path.isNullOrBlank())
+            reason = "DIGEST_FORMAT"
+            require(!expected.isNullOrBlank() && expected.matches(Regex("[a-fA-F0-9]{64}")))
+            reason = "PATH_INVALID"
             val original = File(path).canonicalFile
             val roots = listOf(app.dataDir) + app.getExternalFilesDirs(null).filterNotNull() + app.externalCacheDirs.filterNotNull()
             require(roots.any { original.toPath().startsWith(it.canonicalFile.toPath()) })
-            require(original.isFile && original.length() in 1..HwtArchive.MAX_ARCHIVE)
+            reason = "FILE_UNAVAILABLE"
+            require(original.isFile && original.canRead())
+            reason = "FILE_SIZE"
+            require(original.length() in 1..HwtArchive.MAX_ARCHIVE)
+            reason = "COPY_FAILED"
             val stage = File.createTempFile("original-face-", ".tmp", app.cacheDir)
             temporary = stage
             val digest = MessageDigest.getInstance("SHA-256")
             java.security.DigestInputStream(original.inputStream(), digest).use { HwtArchive.copy(it, stage) }
             val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            reason = "DIGEST_MISMATCH"
             require(actual.equals(expected, ignoreCase = true))
-            val eligible = runCatching {
-                ZipFile(stage).use { zip ->
-                    val desc = zip.getEntry("description.xml")
-                    val payload = zip.getEntry(HwtArchive.PAYLOAD)
-                    desc != null && !desc.isDirectory && desc.size in 1..262144L &&
-                        payload != null && !payload.isDirectory && payload.size in 1..HwtArchive.MAX_ARCHIVE
-                }
-            }.getOrDefault(false)
-            if (!eligible) { notify(R.string.wf_export_skip); return }
+            reason = "ZIP_INVALID"
+            ZipFile(stage).use { zip ->
+                reason = "DESCRIPTION_INVALID"
+                val desc = zip.getEntry("description.xml")
+                require(desc != null && !desc.isDirectory && desc.size in 1..262144L)
+                reason = "PAYLOAD_INVALID"
+                val payload = zip.getEntry(HwtArchive.PAYLOAD)
+                require(payload != null && !payload.isDirectory && payload.size in 1..HwtArchive.MAX_ARCHIVE)
+            }
+            reason = "EXPORT_QUEUE"
             worker.execute { write(destination, stage) }
             temporary = null
         } catch (error: Exception) {
-            logger.warn("Original watch face export skipped: ${error.javaClass.simpleName}")
-            notify(R.string.wf_export_skip)
+            logger.warn("Original watch face export skipped: reason=$reason, error=${error.javaClass.simpleName}")
+            notify(R.string.wf_export_skip, reason)
         } finally { temporary?.delete() }
     }
 
