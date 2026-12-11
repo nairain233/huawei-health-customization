@@ -107,10 +107,11 @@ jobs:
           persist-credentials: false
 
       - name: Download verified signed APK
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: build.apk
           path: app/build/outputs/signed
+          skip-decompress: true
 
       - name: Publish versioned release
         env:

@@ -23,10 +23,11 @@ jobs:
       contents: write
     steps:
       - name: Download signed APK
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
-          name: build
+          name: build.apk
           path: app/build/outputs/signed
+          skip-decompress: true
 
       - name: Publish preview release
         env:
