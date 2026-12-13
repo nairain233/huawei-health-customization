@@ -1,4 +1,5 @@
 <resources>
+    <string name="wf_confirm_original_id">Install with original watch face ID %1$s? An existing watch face with this ID will be replaced as an update.</string>
     <string name="wf_trial_reply_received">The watch replied. Check whether the watch face remains installed after the trial expires.</string>
     <string name="wf_trial_promotion_cleanup_failed">The watch replied, but updating the trial state failed.</string>
     <string name="wf_trial_promotion_failed">Trial conversion was not confirmed (%1$d). The original trial remains active.</string>

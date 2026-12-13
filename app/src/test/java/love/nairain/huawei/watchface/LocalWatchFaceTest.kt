@@ -15,6 +15,17 @@ import org.junit.rules.TemporaryFolder
 class LocalWatchFaceTest {
     @get:Rule val temporary = TemporaryFolder()
 
+    @Test fun originalIdCanBeReusedForAnExplicitUpdateAndSurvivesRestart() {
+        val directory = temporary.newFolder()
+        val first = LocalFaceIds(directory)
+        assertEquals("2185558133", first.retainOriginal("2185558133"))
+        assertEquals("2185558133", first.retainOriginal("2185558133"))
+        assertTrue(LocalFaceIds(directory).legacyIds().contains("2185558133"))
+        assertThrows(IllegalArgumentException::class.java) { first.retainOriginal("../2185558133") }
+        val versions = ArrayDeque(listOf("2.1.3", "2.1.4", "2.1.5"))
+        assertEquals("2.1.5", LocalInstallIdentity.version("2.1.3", setOf("2.1.4")) { versions.removeFirst() })
+    }
+
     @Test fun newIdsAvoidDeviceAndPreviouslyReservedIdentitiesAcrossRestarts() {
         val directory = temporary.newFolder()
         File(directory, "100000001.reserved").writeText("reserved")

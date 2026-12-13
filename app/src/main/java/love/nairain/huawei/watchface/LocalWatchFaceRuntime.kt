@@ -69,6 +69,7 @@ internal class LocalWatchFaceRuntime(
     }
 
     private class Job(val page: Page, val directory: File, val device: String) {
+        var originalIdentity: ExportedFaceIdentity? = null
         var description: HwtArchive.Description? = null
         @Volatile var state: LocalInstallState? = null
         @Volatile var waitingList = false
@@ -196,6 +197,7 @@ internal class LocalWatchFaceRuntime(
                     if (it.moveToFirst()) it.getString(0) else null
                 }.orEmpty()
                 require(name.endsWith(".hwt", ignoreCase = true))
+                task.originalIdentity = if (legacyLocalImport) ExportedFaceIdentity.fromFilename(name) else null
                 check(task.directory.mkdirs())
                 val archive = File(task.directory, "selected.hwt")
                 checkNotNull(app.contentResolver.openInputStream(uri)).use { HwtArchive.copy(it, archive) }
@@ -216,7 +218,9 @@ internal class LocalWatchFaceRuntime(
         task.stage = LocalImportFailure.Stage.CONFIRMING
         task.page.feedback.dismiss()
         val dialog = AlertDialog.Builder(LocalImportFeedback.themed(activity))
-            .setTitle(text(R.string.wf_import)).setMessage(text(R.string.wf_confirm))
+            .setTitle(text(R.string.wf_import)).setMessage(task.originalIdentity?.let {
+                resources.getString(R.string.wf_confirm_original_id, it.id)
+            } ?: text(R.string.wf_confirm))
             .setPositiveButton(text(R.string.wf_install)) { _, _ -> post { if (job === task) begin(task) } }
             .setNegativeButton(text(R.string.wf_cancel)) { _, _ -> finish(task, R.string.wf_cancelled) }
             .setOnCancelListener { finish(task, R.string.wf_cancelled) }.create()
@@ -277,8 +281,11 @@ internal class LocalWatchFaceRuntime(
                     post { if (job === task) finish(task, R.string.wf_unsupported) }; return@execute
                 }
                 if (task.cancelled) return@execute
-                val id = if (legacyLocalImport) ids.reserve(snapshot.keys + ownedIds + nativeSessions.values.map { it.state.id })
-                    else LocalInstallIdentity.ID
+                val id = when {
+                    task.originalIdentity != null -> ids.retainOriginal(checkNotNull(task.originalIdentity).id)
+                    legacyLocalImport -> ids.reserve(snapshot.keys + ownedIds + nativeSessions.values.map { it.state.id })
+                    else -> LocalInstallIdentity.ID
+                }
                 ownedIds.add(id)
                 val version = LocalInstallIdentity.version(snapshot[id],
                     nativeSessions.values.filter { it.state.id == id }.map { it.state.version }.toSet()) {

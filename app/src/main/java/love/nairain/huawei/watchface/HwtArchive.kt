@@ -18,7 +18,7 @@ internal object HwtArchive {
     private const val MAX_EXPANDED = 128L * 1024 * 1024
     private const val MAX_ENTRIES = 2048
 
-    data class Description(val version: String, val screen: String)
+    data class Description(val version: String, val screen: String, val title: String = "")
 
     fun copy(input: InputStream, destination: File, limit: Long = MAX_ARCHIVE): Long {
         val crc = java.util.zip.CRC32()
@@ -139,7 +139,11 @@ internal object HwtArchive {
             require(nodes.length == 1)
             return nodes.item(0).textContent.trim().also { require(it.isNotEmpty() && it.length <= 80) }
         }
-        return Description(value("version"), value("screen"))
+        fun title(tag: String): String {
+            val nodes = document.documentElement.getElementsByTagName(tag)
+            return if (nodes.length == 1) nodes.item(0).textContent.trim().take(160) else ""
+        }
+        return Description(value("version"), value("screen"), title("title-cn").ifBlank { title("title") })
     }
 
     fun compatible(version: String, maximum: String): Boolean {

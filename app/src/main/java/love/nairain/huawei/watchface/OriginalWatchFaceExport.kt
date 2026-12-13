@@ -29,7 +29,8 @@ internal class OriginalWatchFaceExport private constructor(
     private val app: Context, private val logger: ModuleLogger, private val resources: Resources,
 ) {
     private data class Destination(val tree: Uri, val expires: Long)
-    private data class Source(val destination: Destination, val path: File, val installationType: Int)
+    private data class Source(val destination: Destination, val path: File, val installationType: Int,
+        val identity: ExportedFaceIdentity?)
     private val armed = AtomicReference<Destination?>(null)
     private val exporting = AtomicBoolean(false)
     // 当前 APK 的 doUnzip -> o0.a(String) 调用链是同步的。
@@ -103,7 +104,7 @@ internal class OriginalWatchFaceExport private constructor(
         main.post { if (!closed) Toast.makeText(app, resources.getString(id), Toast.LENGTH_LONG).show() }
     }
 
-    private fun source(path: String?, installationType: Int, status: Int): Source? {
+    private fun source(path: String?, installationType: Int, status: Int, taskId: String?): Source? {
         val destination = armed.get() ?: return null
         if (closed || !WatchFaceExportPolicy.accepts(installationType, status)) return null
         if (SystemClock.elapsedRealtime() >= destination.expires) {
@@ -115,7 +116,7 @@ internal class OriginalWatchFaceExport private constructor(
         val roots = listOf(app.dataDir) + app.getExternalFilesDirs(null).filterNotNull() + app.externalCacheDirs.filterNotNull()
         require(roots.any { file.toPath().startsWith(it.canonicalFile.toPath()) })
         require(file.isFile && file.canRead() && file.length() in 1..HwtArchive.MAX_ARCHIVE)
-        return Source(destination, file, installationType)
+        return Source(destination, file, installationType, ExportedFaceIdentity.fromTask(taskId))
     }
 
     private fun snapshot(source: Source, input: InputStream) {
@@ -145,14 +146,15 @@ internal class OriginalWatchFaceExport private constructor(
             if (closed) return
             val root = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "watchface-verify-").toFile()
             scratch = root
-            HwtArchive.extract(stage, File(root, "contents"))
+            val description = HwtArchive.extract(stage, File(root, "contents"))
             if (closed) return
             val resolver = app.contentResolver
             val tree = source.destination.tree
             val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-            val kind = if (source.installationType == 1) "trial" else "install"
+            val filename = ExportedFaceIdentity.filename(description.title, source.installationType,
+                source.identity, UUID.randomUUID().toString().take(8))
             document = checkNotNull(DocumentsContract.createDocument(resolver, parent, "application/octet-stream",
-                "watchface-$kind-${UUID.randomUUID().toString().take(8)}.hwt"))
+                filename))
             checkNotNull(resolver.openOutputStream(document, "w")).use { output -> stage.inputStream().use { it.copyTo(output) } }
             notify(R.string.wf_export_saved)
             logger.info("Watch face HWT exported: installationType=${source.installationType}")
@@ -191,10 +193,12 @@ internal class OriginalWatchFaceExport private constructor(
                 val option = task.getDeclaredMethod("fetchOption")
                 val path = result.getDeclaredMethod("fetchPathName")
                 val status = result.getDeclaredMethod("fetchStatus")
+                val uuid = result.getDeclaredMethod("fetchUuid")
                 require(unzip.returnType == Void.TYPE && !Modifier.isStatic(unzip.modifiers))
                 require(decoded.returnType == ByteArray::class.java && Modifier.isStatic(decoded.modifiers))
                 require(listOf(type, option, status).all { it.returnType == Integer.TYPE && !Modifier.isStatic(it.modifiers) })
                 require(path.returnType == String::class.java && !Modifier.isStatic(path.modifiers))
+                require(uuid.returnType == String::class.java && !Modifier.isStatic(uuid.modifiers))
                 val exporter = OriginalWatchFaceExport(app, logger, resources)
                 val hooks = TransactionalHooks(framework, logger)
                 val count = hooks.install("watchface.export") {
@@ -203,7 +207,8 @@ internal class OriginalWatchFaceExport private constructor(
                             val previous = exporter.processing.get()
                             val source = runCatching {
                                 exporter.source(path.invoke(chain.args[1]) as? String,
-                                    type.invoke(chain.args[0]) as Int, status.invoke(chain.args[1]) as Int)
+                                    type.invoke(chain.args[0]) as Int, status.invoke(chain.args[1]) as Int,
+                                    uuid.invoke(chain.args[1]) as? String)
                             }.getOrNull()
                             try {
                                 exporter.processing.set(source)

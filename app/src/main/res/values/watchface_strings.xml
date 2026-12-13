@@ -6,6 +6,7 @@
     <string name="wf_ready">每次选择一个 .hwt，将以新的本地表盘身份安装</string>
     <string name="wf_preparing">正在读取表盘…</string>
     <string name="wf_confirm">将此文件作为新的本地表盘安装？这会占用一个手表表盘槽位，不会自动删除其他表盘。</string>
+    <string name="wf_confirm_original_id">使用原表盘 ID %1$s 安装？如果手表上已有这个 ID，将按更新方式覆盖同一表盘。</string>
     <string name="wf_install">安装</string>
     <string name="wf_cancel">取消</string>
     <string name="wf_wait">正在读取设备表盘列表…</string>

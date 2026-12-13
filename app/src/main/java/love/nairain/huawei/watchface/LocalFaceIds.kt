@@ -4,6 +4,14 @@ import java.io.File
 
 /** 本地表盘使用新的 9 位 ID；磁盘保留记录，防止重启后复用迟到回调的身份。 */
 internal class LocalFaceIds(private val directory: File) {
+    @Synchronized fun retainOriginal(id: String): String {
+        require(id.matches(Regex("[1-9][0-9]{8,11}")))
+        check(directory.isDirectory || directory.mkdirs())
+        val marker = File(directory, "$id.reserved")
+        check(marker.createNewFile() || marker.isFile)
+        return id
+    }
+
     @Synchronized fun reserve(existing: Set<String>, next: () -> Int = { java.security.SecureRandom().nextInt(400_000_000) + 100_000_000 }): String {
         check(directory.isDirectory || directory.mkdirs())
         repeat(128) {
@@ -18,6 +26,6 @@ internal class LocalFaceIds(private val directory: File) {
     }
 
     fun legacyIds(): Set<String> = directory.listFiles().orEmpty()
-        .filter { it.isFile && it.name.matches(Regex("[1-9][0-9]{8}\\.reserved")) }
+        .filter { it.isFile && it.name.matches(Regex("[1-9][0-9]{8,11}\\.reserved")) }
         .map { it.name.removeSuffix(".reserved") }.toSet()
 }
