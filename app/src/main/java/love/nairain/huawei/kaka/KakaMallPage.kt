@@ -23,11 +23,36 @@ internal object KakaMallPage {
           const isDisabled = node => node.closest("[disabled],[aria-disabled=true],[inert]") ||
             getComputedStyle(node).pointerEvents === "none";
 
+          // Read the rendered card's existing model. Never change its state or call its API methods.
+          const preciseCard = (term, nodes, terms) => {
+            for (let root = term.parentElement; root && root !== document.body; root = root.parentElement) {
+              if (terms.some(other => other !== term && root.contains(other))) break;
+              const props = root.__vue__ && root.__vue__["$" + "props"];
+              const data = props && props.data;
+              if (!data || typeof data.name !== "string") continue;
+              const title = data.name.trim();
+              const cost = Number(data.currentPrice);
+              const start = Number(data.startTime);
+              if (!title || !Number.isSafeInteger(cost) || cost <= 0 || !Number.isSafeInteger(start) || start <= 0) continue;
+              const content = nodes.filter(node => root.contains(node));
+              if (exact(content, title).length !== 1 || !content.some(node => price(text(node)) === cost)) continue;
+              const redeem = exact(content, "立即兑换");
+              const remainingMillis = start - Date.now();
+              return { title, cost, seconds: Math.max(0, Math.ceil(remainingMillis / 1000)), remainingMillis,
+                precise: true, soldOut: Number(data.progress) >= 100,
+                ended: Number.isFinite(Number(data.endTime)) && Number(data.endTime) > 0 && Date.now() > Number(data.endTime),
+                redeem: redeem.length === 1 ? redeem[0] : null };
+            }
+            return null;
+          };
+
           const cards = () => {
             if (!document.body) return [];
             const nodes = leaves(document.body);
             const terms = exact(nodes, "兑换须知");
             return terms.flatMap(term => {
+              const precise = preciseCard(term, nodes, terms);
+              if (precise) return [precise];
               for (let root = term.parentElement; root && root !== document.body; root = root.parentElement) {
                 if (terms.some(other => other !== term && root.contains(other))) break;
                 const content = nodes.filter(node => root.contains(node));
@@ -45,7 +70,8 @@ internal object KakaMallPage {
                   if (!countdown && (redeem.length !== 1 || start !== labels.indexOf("立即兑换"))) continue;
                   const seconds = countdown ? Number(countdown[1]) * 3600 +
                     Number(countdown[2]) * 60 + Number(countdown[3]) : null;
-                  return [{ title: names[0], cost: amounts[0], seconds, redeem: redeem.length === 1 ? redeem[0] : null }];
+                  return [{ title: names[0], cost: amounts[0], seconds, remainingMillis: seconds === null ? 0 : seconds * 1000,
+                    precise: false, soldOut: false, ended: false, redeem: redeem.length === 1 ? redeem[0] : null }];
                 }
               }
               return [];
@@ -64,17 +90,24 @@ internal object KakaMallPage {
           if (action === "verify") {
             const attempt = window[key];
             if (!attempt || attempt.title !== title || attempt.cost !== cost) return "stopped";
+            const matching = cards().filter(card => card.title === title && card.cost === cost);
+            if (matching.length !== 1 || !matching[0].precise || matching[0].soldOut || matching[0].ended) {
+              stop(); return "mismatch";
+            }
             stop();
             return "verified";
           }
 
           const products = cards();
           if (action === "list") return products.filter(card => card.seconds > 0)
-            .map(({ title, cost, seconds }) => ({ title, cost, seconds }));
+            .map(({ title, cost, seconds, remainingMillis, precise }) => ({ title, cost, seconds, remainingMillis, precise }));
           const matches = products.filter(card => card.title === title && card.cost === cost);
           if (matches.length !== 1) return "missing";
           const card = matches[0];
-          if (card.seconds > 0) return card.seconds;
+          if (!card.precise) return "imprecise";
+          if (card.soldOut) return "sold-out";
+          if (card.ended) return "ended";
+          if (card.remainingMillis > 0) return card.remainingMillis;
           if (!card.redeem || isDisabled(card.redeem)) return "waiting";
           if (action === "read") return "ready";
           if (action !== "open") return null;

@@ -6,10 +6,10 @@
     <string name="host_restart_failed">无法自动重启，请手动关闭并重新打开华为运动健康。</string>
     <string name="host_restart_watchface_busy">表盘任务尚未结束，请等待安装或取消确认完成后重启。</string>
     <string name="host_settings_apply_filter">应用筛选</string>
-    <string name="host_watchface_location">启用后，请到表盘商店“我的”页，在“设备”和“设置”之间选择“导入本地表盘”。</string>
+    <string name="host_watchface_location">修改开关后，请重启华为运动健康生效。导入、导出入口位于表盘商店“我的”页。\n\n导入：选择“导入本地表盘”，选取 HWT 文件并确认安装。请保留新版模块导出文件的原文件名，以识别原始 ID 和版本；已有相同 ID 时按更新覆盖。安装结果以手表确认为准。\n\n试用转正式安装：开启后，对新开始的表盘试用进行处理。处理后请关闭页面的试用倒计时提示，再于原试用到期后检查手表列表并确认能否使用。此功能仍属实验性，保留结果以设备实际状态为准。\n\n导出：选择“导出表盘至本地”和保存目录，再于五分钟内安装或试用目标表盘。每次选择目录仅导出一份，新下载且经宿主成功处理的表盘才会触发。文件名保留名称、原始 ID 和版本；导出成功不代表一定能在其他设备安装。</string>
     <string name="host_watchface_trial_switch">试用转正式安装</string>
     <string name="host_kaka_redemption_switch">卡卡定时抢兑换</string>
-    <string name="host_kaka_redemption_help">开启并重启运动健康后，进入“我的卡卡”，长按顶部标题，在模块弹窗中选择一个正在倒计时的商品。保持页面在前台，模块跟随商城倒计时，开抢后尝试一次。余额不足会跳过，再次长按可取消。当前适配 17.0.11.300。</string>
+    <string name="host_kaka_redemption_help">开启并重启运动健康后，进入“我的卡卡”，长按顶部标题选择正在倒计时的商品。保持页面在前台；模块读取商城页面的开兑时间，在提前 500 毫秒至延后 100 毫秒的窗口内，每 10 毫秒检查一次，仅在商城允许时发起兑换。明确失败后才重试，正在处理时不重复提交；成功、售罄、余额不足、限流或未知提示时停止。实物兑换成功并匹配所选商品后，自动点“立即领奖”进入领奖页，收货信息由你填写。检测频率不代表提交频率，也不保证抢到。再次长按可取消。当前适配 17.0.11.300。</string>
     <string name="host_scan_matched">已匹配 %1$d/%2$d 项</string>
     <string name="host_scan_version">宿主版本：%1$s</string>
     <string name="host_scan_time">报告时间：%1$s</string>

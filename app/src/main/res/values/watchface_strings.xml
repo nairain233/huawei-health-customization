@@ -1,9 +1,9 @@
 <resources>
-    <string name="wf_trial_reply_received">手表已回复指令，尚未确认永久安装；请在试用到期后检查表盘是否仍在</string>
+    <string name="wf_trial_reply_received">试用转正处理后，请关掉页面的试用倒计时提示。表盘保留情况请在原试用到期后，以手表列表和实际使用结果为准。</string>
     <string name="wf_trial_promotion_cleanup_failed">处理试用状态时出错，未确认正式安装</string>
     <string name="wf_trial_promotion_failed">试用转正式安装未确认（%1$d），保留原有试用状态</string>
     <string name="wf_import">导入本地表盘</string>
-    <string name="wf_ready">每次选择一个 .hwt，将以新的本地表盘身份安装</string>
+    <string name="wf_ready">每次选择一个 .hwt；识别到模块导出文件的原始 ID 和版本时沿用原身份，否则以新的本地表盘身份安装</string>
     <string name="wf_preparing">正在读取表盘…</string>
     <string name="wf_confirm">将此文件作为新的本地表盘安装？这会占用一个手表表盘槽位，不会自动删除其他表盘。</string>
     <string name="wf_confirm_original_id">使用原表盘 ID %1$s 安装？如果手表上已有这个 ID，将按更新方式覆盖同一表盘。</string>
