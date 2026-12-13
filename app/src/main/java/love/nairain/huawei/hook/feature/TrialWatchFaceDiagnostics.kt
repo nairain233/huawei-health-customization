@@ -20,7 +20,7 @@ internal object TrialWatchFaceDiagnostics {
             val beanVersion = bean.getDeclaredMethod("getVersion")
             val bt = Class.forName(base + "api.HwWatchFaceBtManager", false, loader)
             val listed = bt.getDeclaredMethod("reportSuccessFaceInfo").apply { isAccessible = true }
-            val faces = bt.getDeclaredMethod("getWatchFaces")
+            val faces = bt.getDeclaredMethod("getWatchFaces").apply { isAccessible = true }
             val info = Class.forName(base + "mvp.model.datatype.WatchResourcesInfo", false, loader)
             val id = info.getDeclaredMethod("getWatchInfoId")
             val version = info.getDeclaredMethod("getWatchInfoVersion")
@@ -36,7 +36,7 @@ internal object TrialWatchFaceDiagnostics {
                 runCatching(action).onFailure { logger.warn("Trial observation unavailable: ${it.javaClass.simpleName}") }
             }
             val hooks = TransactionalHooks(framework, logger)
-            hooks.install("watchface.trial.observation") {
+            val count = hooks.install("watchface.trial.observation") {
                 hooks.hook(start).setId("watchface.trial.observation:start")
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
                         observed {
@@ -65,8 +65,9 @@ internal object TrialWatchFaceDiagnostics {
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
                         val result = chain.proceed()
                         observed {
-                            val snapshot = (faces.invoke(chain.thisObject) as? Collection<*>)?.filterNotNull().orEmpty()
                             val keys = synchronized(tracked) { tracked.keys.toList() }
+                            val snapshot = if (keys.isEmpty()) emptyList() else
+                                (faces.invoke(chain.thisObject) as? Collection<*>)?.filterNotNull().orEmpty()
                             for (key in keys) {
                                 val expected = ExportedFaceIdentity.fromTask(key) ?: continue
                                 val face = snapshot.firstOrNull { id.invoke(it) == expected.id }
@@ -87,7 +88,8 @@ internal object TrialWatchFaceDiagnostics {
                     }
                 3
             }
-            logger.info("Read-only trial signature and device-state observations installed")
+            if (count == 3) logger.info("Read-only trial signature and device-state observations installed")
+            else logger.warn("Read-only trial observations were not installed")
         }.onFailure { logger.warn("Trial observation installation unavailable: ${it.javaClass.simpleName}") }
     }
 }
