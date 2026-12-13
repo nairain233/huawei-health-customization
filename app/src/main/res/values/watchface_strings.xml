@@ -1,6 +1,6 @@
 <resources>
-    <string name="wf_trial_reply_received">已收到手表转正回执，请在试用到期后检查表盘是否仍在</string>
-    <string name="wf_trial_promotion_cleanup_failed">已收到转正回执，但处理试用状态时出错</string>
+    <string name="wf_trial_reply_received">手表已回复指令，尚未确认永久安装；请在试用到期后检查表盘是否仍在</string>
+    <string name="wf_trial_promotion_cleanup_failed">处理试用状态时出错，未确认正式安装</string>
     <string name="wf_trial_promotion_failed">试用转正式安装未确认（%1$d），保留原有试用状态</string>
     <string name="wf_import">导入本地表盘</string>
     <string name="wf_ready">每次选择一个 .hwt，将以新的本地表盘身份安装</string>

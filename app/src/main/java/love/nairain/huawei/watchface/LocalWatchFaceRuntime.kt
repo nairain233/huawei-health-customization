@@ -287,8 +287,12 @@ internal class LocalWatchFaceRuntime(
                     else -> LocalInstallIdentity.ID
                 }
                 ownedIds.add(id)
-                val version = LocalInstallIdentity.version(snapshot[id],
-                    nativeSessions.values.filter { it.state.id == id }.map { it.state.version }.toSet()) {
+                val retired = nativeSessions.values.filter { it.state.id == id }.map { it.state.version }.toSet()
+                if (task.originalIdentity?.version in retired) {
+                    post { if (job === task) finish(task, R.string.wf_restart) }
+                    return@execute
+                }
+                val version = LocalInstallIdentity.version(snapshot[id], retired, task.originalIdentity?.version) {
                     targets.call("randomVersion", manager) as String
                 }
                 val state = LocalInstallState(id, version)
@@ -347,7 +351,7 @@ internal class LocalWatchFaceRuntime(
             post { if (job === task) abort(task, -2) }
             return null
         }
-        if (signature && legacyLocalImport) {
+        if (signature && legacyLocalImport && task.originalIdentity == null) {
             if (!session.beginLegacyInstall()) { post { releaseIfFinished(task) }; return null }
             post { try {
                 if (job === task && !task.cancelled && !session.cancelled) {
@@ -399,6 +403,11 @@ internal class LocalWatchFaceRuntime(
         event("signature_identity_${evidence.identity}")
         event("signature_hash_${evidence.hash}")
         evidence.status?.let { event("signature_content_status", it) }
+        if (task.originalIdentity != null && (evidence.identity == "mismatch" || evidence.hash == "mismatch")) {
+            session.cancel()
+            post { if (job === task) finish(task, R.string.wf_signature) }
+            return
+        }
         if (code == 0) return
         session.cancel()
         post {
@@ -609,7 +618,7 @@ internal class LocalWatchFaceRuntime(
             targets.call("currentVersion", receiver) != session.state.version) return
         if (kind == "fileResultHandler") {
             event("native_file_result", code)
-            if (legacyLocalImport && code == 1) post {
+            if (legacyLocalImport && task.originalIdentity == null && code == 1) post {
                 if (job === task && !task.resultShown &&
                     identityFreeTransferSession(targets.callback("bt", task.hostManager!!)) === session &&
                     session.fileTransferResult(code)) {

@@ -26,6 +26,18 @@ class LocalWatchFaceTest {
         assertEquals("2.1.5", LocalInstallIdentity.version("2.1.3", setOf("2.1.4")) { versions.removeFirst() })
     }
 
+    @Test fun exportedVersionIsPreservedForNativeSignatureAndCannotReuseRetiredCallbacks() {
+        assertEquals("2.4.2", LocalInstallIdentity.version("2.4.2", emptySet(), "2.4.2") {
+            error("An exported original version must not be replaced by a random version")
+        })
+        assertThrows(IllegalStateException::class.java) {
+            LocalInstallIdentity.version(null, setOf("2.4.2"), "2.4.2") { "8.2.3" }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            LocalInstallIdentity.version(null, emptySet(), "../invalid") { "8.2.3" }
+        }
+    }
+
     @Test fun newIdsAvoidDeviceAndPreviouslyReservedIdentitiesAcrossRestarts() {
         val directory = temporary.newFolder()
         File(directory, "100000001.reserved").writeText("reserved")

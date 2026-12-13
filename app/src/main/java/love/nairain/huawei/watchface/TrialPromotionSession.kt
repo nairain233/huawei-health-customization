@@ -1,6 +1,6 @@
 package love.nairain.huawei.watchface
 
-/** 105 只表示接收命令；只有身份匹配的 103 才能确认设备已转正。 */
+/** 105 为等待，身份匹配的 103 仅确认指令回复，不能证明试用到期后仍会保留。 */
 internal class TrialPromotionSession(val taskId: String) {
     enum class Result { WAITING, SUCCESS, FAILURE, IGNORE }
     private var finished = false
