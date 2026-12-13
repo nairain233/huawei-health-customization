@@ -292,6 +292,7 @@ internal class LocalWatchFaceRuntime(
                     targets.call("randomVersion", manager) as String
                 }
                 val state = LocalInstallState(id, version)
+                logger.info("Local watch face identity prepared: originalId=${task.originalIdentity != null}, originalVersion=${task.originalIdentity?.version == version}")
                 post {
                     if (job !== task || task.cancelled) return@post
                     if (!connected() || device() != task.device) { finish(task, R.string.wf_disconnected); return@post }

@@ -29,6 +29,8 @@ internal object TrialWatchFacePromotion {
                 isAccessible = true
             }
             val complete = trial.getDeclaredMethod("e", String::class.java, String::class.java)
+            val cancel = trial.getDeclaredMethod("a", bean, String::class.java,
+                java.lang.Boolean.TYPE, java.lang.Boolean.TYPE)
             val report = trial.getDeclaredMethod("b", Integer.TYPE, Any::class.java).apply { isAccessible = true }
             val service = Class.forName(base + "mvp.ui.service.TryOutWatchFaceService", false, loader)
             val serviceStart = service.getDeclaredMethod("onStartCommand", Intent::class.java, Integer.TYPE, Integer.TYPE)
@@ -42,21 +44,34 @@ internal object TrialWatchFacePromotion {
             require(operate.returnType == Void.TYPE && infoId.returnType == String::class.java &&
                 infoVersion.returnType == String::class.java && callback.isInterface)
             require(serviceStart.returnType == Integer.TYPE)
-            require(listOf(start, complete, report).all { it.returnType == Void.TYPE && !Modifier.isStatic(it.modifiers) })
+            require(listOf(start, complete, report, cancel).all { it.returnType == Void.TYPE && !Modifier.isStatic(it.modifiers) })
             require(listOf(id, version).all { it.returnType == String::class.java })
             val main = Handler(Looper.getMainLooper())
             val pending = ConcurrentHashMap<String, TrialPromotionSession>()
             val completions = ConcurrentHashMap<String, () -> Unit>()
+            fun safeIdentity(value: Any?): String = (value as? String)?.takeIf {
+                love.nairain.huawei.watchface.ExportedFaceIdentity.fromTask(it) != null
+            } ?: "unknown"
             fun notice(message: String) {
                 main.post { Toast.makeText(app, message, Toast.LENGTH_LONG).show() }
             }
             val hooks = TransactionalHooks(framework, logger)
             hooks.install("watchface.trial.promotion") {
+                hooks.hook(cancel).setId("watchface.trial.promotion:cancel-observer")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
+                        val value = chain.args[0]
+                        val identity = safeIdentity("${id.invoke(value)}_${version.invoke(value)}")
+                        logger.info("Trial cancellation observed: identity=$identity, fromDevice=${chain.args[2]}")
+                        chain.proceed()
+                    }
                 hooks.hook(operate).setId("watchface.trial.promotion:legacy-command")
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
                         val value = chain.args[0]
                         val identity = "${infoId.invoke(value)}_${infoVersion.invoke(value)}"
                         val session = pending[identity]
+                        if (chain.args[1] == 7) {
+                            logger.info("Trial operation 7: identity=${safeIdentity(identity)}, pending=${session != null}, signature=${chain.args[4]}")
+                        }
                         if (chain.args[4] == true &&
                             session?.claimLegacyCommand(chain.args[1] as Int, identity) == true) {
                             val args = chain.args.toMutableList()
@@ -75,6 +90,7 @@ internal object TrialWatchFacePromotion {
                             val value = intent?.getParcelableExtra<android.os.Parcelable>("key_try_out_bean")
                             if (value != null && bean.isInstance(value)) {
                                 val taskId = "${id.invoke(value)}_${version.invoke(value)}"
+                                logger.info("Trial service ready: identity=${safeIdentity(taskId)}, queued=${completions.containsKey(taskId)}")
                                 main.post {
                                     completions.remove(taskId)?.invoke()
                                 }
@@ -87,6 +103,7 @@ internal object TrialWatchFacePromotion {
                         // Always execute the original callback, including signature-cache and UI updates.
                         val original = chain.proceed()
                         val identity = chain.args[1] as? String
+                        logger.info("Trial device reply: code=${chain.args[0]}, identity=${safeIdentity(identity)}")
                         val session = identity?.let(pending::get)
                         if (identity != null && session != null) {
                             val code = chain.args[0] as Int
@@ -116,6 +133,7 @@ internal object TrialWatchFacePromotion {
                             val faceVersion = version.invoke(value) as? String
                             if (!faceId.isNullOrBlank() && !faceVersion.isNullOrBlank()) {
                                 val taskId = "${faceId}_${faceVersion}"
+                                logger.info("Trial start observed: identity=${safeIdentity(taskId)}, activeMatches=${current.get(receiver) == taskId}")
                                 if (current.get(receiver) == taskId) {
                                     val session = TrialPromotionSession(taskId)
                                     if (pending.putIfAbsent(taskId, session) == null) {
@@ -152,7 +170,7 @@ internal object TrialWatchFacePromotion {
                         }.onFailure { logger.warn("Trial completion skipped: ${it.javaClass.simpleName}") }
                         original
                     }
-                4
+                5
             }
         } catch (error: Throwable) {
             logger.warn("Trial completion unavailable: ${error.javaClass.simpleName}")

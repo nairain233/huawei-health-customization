@@ -22,6 +22,8 @@ internal object LocalWatchFaceFeature {
         val exportEnabled = current && enableExport
         val trialEnabled = current && enableTrial
         if (!importEnabled && !exportEnabled && !trialEnabled) return
+        logger.enableWatchFaceDiagnostics(app)
+        logger.info("Watch face features: import=$importEnabled, export=$exportEnabled, trial=$trialEnabled")
         // 资源加载可能读取 APK；不在 Application.attach 的主线程执行。
         Thread({
             try {
