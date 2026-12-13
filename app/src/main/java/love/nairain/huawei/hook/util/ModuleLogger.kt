@@ -9,7 +9,7 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /**
- * 统一脱敏日志入口，不记录业务或隐私数据。
+ * 统一诊断日志入口，不记录签名正文、账号或设备标识。
  */
 class ModuleLogger(
     private val framework: XposedInterface,

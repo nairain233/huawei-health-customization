@@ -44,6 +44,7 @@ internal object LocalWatchFaceFeature {
         resources: android.content.res.Resources, restarter: HostRestarter) {
         try {
             if (trialEnabled) {
+                TrialWatchFaceDiagnostics.install(framework, loader, logger)
                 TrialWatchFacePromotion.install(framework, loader, app, resources, logger)
             }
             if (!importEnabled && !exportEnabled) return
