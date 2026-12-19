@@ -76,16 +76,8 @@ dependencies {
     implementation(libs.androidx.navigationevent.compose)
     compileOnly(libs.libxposed.api)
     testImplementation(libs.junit)
-    testImplementation(libs.libxposed.api)
     testImplementation(libs.json.test)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.compose.ui.test)
-}
-
-// 可选的真实 APK 定位测试：桌面 native 库由验证环境提供，不打包进模块。
-tasks.withType<Test>().configureEach {
-    listOf("scan.native", "scan.apk", "scan.resources", "scan.output", "scan.fixture", "scan.structure", "scan.version").forEach { key ->
-        systemProperty(key, providers.gradleProperty(key).getOrElse(""))
-    }
 }

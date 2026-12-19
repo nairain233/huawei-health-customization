@@ -4,7 +4,6 @@
     <string name="scan_not_started">No scan report received. Open Huawei Health; missing reports do not mean features are inactive</string>
     <string name="scan_running">Scanning</string>
     <string name="scan_complete">Scan complete</string>
-    <string name="scan_complete_all">Scan complete. Found %1$d/%2$d; all items are available</string>
     <string name="scan_complete_partial">Scan complete. Found %1$d/%2$d; some items may be unavailable</string>
     <string name="scan_failed">Scan failed. It will retry on the next launch</string>
     <string name="scan_expired">The previous result has expired. Restart Huawei Health</string>

@@ -11,28 +11,17 @@ import org.junit.Test
 
 class HookOrchestrationTest {
     @Test
-    fun onlyAttachedTargetMainProcessIsAcceptedAcrossVersions() {
-        val valid = HookInstallPolicy.canInstallRuntime(
-            true,
-            "com.huawei.health",
-            "com.huawei.health",
-            true,
-            "17.0.7.310",
-            1700007310L,
-        )
-        assertTrue(valid)
-        assertFalse(HookInstallPolicy.canInstallRuntime(false, "com.huawei.health", "com.huawei.health", true, "17.0.7.310", 1700007310L))
-        assertFalse(HookInstallPolicy.canInstallRuntime(true, "com.huawei.health", "com.huawei.health:remote", true, "17.0.7.310", 1700007310L))
-        assertFalse(HookInstallPolicy.canInstallRuntime(true, "com.huawei.health", "com.huawei.health", false, "17.0.7.310", 1700007310L))
-        assertTrue(HookInstallPolicy.canInstallRuntime(true, "com.huawei.health", "com.huawei.health", true, null, 1700007310L))
-        assertTrue(HookInstallPolicy.canInstallRuntime(true, "com.huawei.health", "com.huawei.health", true, "17.0.7.311", 1700007310L))
-        assertTrue(HookInstallPolicy.canInstallRuntime(true, "com.huawei.health", "com.huawei.health", true, "17.0.7.310", 1700007311L))
-        assertTrue(HookInstallPolicy.canInstallRuntime(true, "com.huawei.health", "com.huawei.health", true, "17.0.7.311", 1700007311L))
+    fun onlyTargetMainProcessCanLoadModule() {
+        val host = "com.huawei.health"
+        assertTrue(HookInstallPolicy.acceptsPackage(host, host, true))
+        assertFalse(HookInstallPolicy.acceptsPackage("other.app", host, true))
+        assertFalse(HookInstallPolicy.acceptsPackage(host, "$host:remote", true))
+        assertFalse(HookInstallPolicy.acceptsPackage(host, host, false))
     }
 
     @Test
     fun registryReportsRealResultAndIsolatesFailures() {
-        val results = HookRegistryRunner.run(listOf("ok", "disabled", "boom"), { it }) {
+        val results = HookRegistryRunner.run(listOf("boom", "ok", "disabled"), { it }) {
             when (it) {
                 "ok" -> InstallResult.Installed(2)
                 "disabled" -> InstallResult.Disabled

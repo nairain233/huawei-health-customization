@@ -1,7 +1,6 @@
 <resources>
     <string name="host_settings_open_failed">无法打开模块配置页，请重新进入首页后重试。</string>
     <string name="host_restart">重启</string>
-    <string name="host_restart_description">重启华为运动健康</string>
     <string name="host_restart_starting">正在重启；若未自动打开，请手动启动华为运动健康。</string>
     <string name="host_restart_failed">无法自动重启，请手动关闭并重新打开华为运动健康。</string>
     <string name="host_restart_watchface_busy">表盘任务尚未结束，请等待安装或取消确认完成后重启。</string>
